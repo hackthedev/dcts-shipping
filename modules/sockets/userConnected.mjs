@@ -213,16 +213,6 @@ export default (io) => (socket) => {
         let inviteResult = handleInviteCode(member, socket, response);
         if (!inviteResult) return;
 
-        // Check if member is in default role
-        if (serverconfig.serverroles["0"].members.includes(member.id) === false) {
-            serverconfig.serverroles["0"].members.push(member.id);
-            saveConfig(serverconfig);
-        }
-
-        // deprecated, left for legacy!!
-        // if you remove this in a PR and it breaks shit imma rip yo balls off
-        usersocket[member.id] = socket.id;
-
         // if new member
         if (
             !serverconfig.servermembers[member?.id] ||
@@ -264,7 +254,6 @@ export default (io) => (socket) => {
             // setup member
             const now = new Date().getTime();
 
-            console.log(member)
             let newMember = new DCTS.Members.Builder()
                 .setId(member.id)
                 .setToken(generateId(48))
@@ -283,6 +272,9 @@ export default (io) => (socket) => {
 
             await newMember.setPassword(member.password);
             await newMember.save();
+
+            ensureDefaultRole(member.id);
+            usersocket[member.id] = socket.id;
 
             sendSystemWelcomeMessage(member);
 
@@ -341,6 +333,7 @@ export default (io) => (socket) => {
 
         async function successfulAuthResponse(member){
             // login was successful
+            ensureDefaultRole(member.id);
             socket.join(member.id);
 
             Logger.debug(`Member id is ${member.id}`);
@@ -360,6 +353,14 @@ export default (io) => (socket) => {
             });
 
             io.emit("updateMemberList");
+        }
+
+        function ensureDefaultRole(memberId){
+            // Check if member is in default role
+            if (serverconfig.serverroles["0"].members.includes(memberId) === false) {
+                serverconfig.serverroles["0"].members.push(memberId);
+                saveConfig(serverconfig);
+            }
         }
 
         function sendSystemWelcomeMessage(member){

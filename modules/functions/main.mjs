@@ -17,6 +17,7 @@ import {auther, debugmode, flipDebug, ratelimit, setRatelimit} from "./init/gene
 import bcrypt from "bcrypt";
 import {getMemberAccountById} from "./member.mjs";
 import DCTS from "../../sdk/v1/backend/dcts_sdk.mjs";
+import crypto from "crypto";
 
 
 /*
@@ -383,8 +384,7 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     if (token !== null && id !== null) {
 
         // lets make sure the account data is correct
-        if (await validateMemberId(id, socket, true) === true
-            && serverconfig.servermembers[id].token === token) {
+        if (await validateMemberId(id, socket, token, true) === true) {
 
             // check if user is allowed to bypass based on roles
             if (await hasPermission(id, ["bypassSlots"])) canBypassWithRoles = true;
@@ -667,11 +667,9 @@ export function limitString(text, limit) {
 
 export function generateId(length) {
     let result = '1';
-    const characters = '0123456789';
-    const charactersLength = characters.length;
     let counter = 0;
     while (counter < length - 1) {
-        result += characters.charAt(Math.floor(Math.random() * charactersLength));
+        result += String(crypto.randomInt(0, 10));
         counter += 1;
     }
     return result;
@@ -711,19 +709,39 @@ export async function checkHttpAuth(req){
     };
 }
 
-export async function validateMemberId(id, socket, token, bypass = false) {
-    id = String(id)
+export function safeTokenCompare(a, b) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    if (a.length === 0 || b.length === 0) return false;
 
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export async function validateMemberId(id, socket, token, bypass = false) {
     if (bypass === false && socket) {
         checkRateLimit(socket);
     }
 
-    if(!id){
+    if(id === undefined || id === null || id === ""){
         return false;
     }
 
+    id = String(id)
+
     if (socket && !powVerifiedUsers.includes(socket?.id)) {
         Logger.debug("Member is not part of powVerifiedUsers")
+        return false;
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(serverconfig.servermembers, id)) {
+        Logger.debug("Account doesnt exist")
+        return false;
+    }
+
+    if (!safeTokenCompare(token, serverconfig.servermembers[id]?.token)) {
+        Logger.debug("Token missing or doesnt match with account")
         return false;
     }
 

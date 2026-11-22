@@ -74,6 +74,21 @@ export function emitBasedOnPermission(perms, event, payload) {
     return sent;
 }
 
+export async function emitToChannelViewers(channelId, event, payload) {
+    const allowed = new Map();
+
+    for (const [, sock] of io.sockets.sockets) {
+        const memberId = sock.data?.memberId;
+        if (!memberId) continue;
+
+        if (!allowed.has(memberId)) {
+            allowed.set(memberId, await hasPermission(memberId, "viewChannel", channelId));
+        }
+
+        if (allowed.get(memberId) === true) sock.emit(event, payload);
+    }
+}
+
 export function sanitizeInput(input) {
     return sanitizeHTML(input);
 }
@@ -954,24 +969,26 @@ export async function autoAnonymizeMember(issuerMemberId = null, member){
     let shouldAnonymize = await isIdentifierBanned(member?.id);
 
     if(shouldAnonymize){
-        return await anonymizeMember(member, shouldAnonymize, hasPermission(issuerMemberId, "viewAnonymizedMessages") || issuerMemberId === "system");
+        return await anonymizeMember(member, shouldAnonymize, issuerMemberId === "system" || await hasPermission(issuerMemberId, "viewAnonymousMessages"));
     }
 
     return member;
 }
 
 export async function autoAnonymizeMessage(issuerMemberId, message){
+    const authorAlreadyMarkedBanned = message?.author?.isBanned === true;
+
     if(!message?.author?.id) message.author = getUnkownMember()
 
     let author = serverconfig.servermembers[message.author.id] || getUnkownMember()
     if(!author) throw new Error("Message author member object not found");
 
-    let isBanned = message?.author?.id ? await isIdentifierBanned(message.author?.id) : false;
+    let isBanned = authorAlreadyMarkedBanned || (message?.author?.id ? await isIdentifierBanned(message.author?.id) : false);
     message.author.isBanned = isBanned;
 
     let shouldAnonymize = (isBanned || message?.anon === true) || false
     if(shouldAnonymize){
-        return await anonymizeMessage(message, isBanned, hasPermission(issuerMemberId, "viewAnonymizedMessages"), issuerMemberId);
+        return await anonymizeMessage(message, isBanned, await hasPermission(issuerMemberId, "viewAnonymousMessages"), issuerMemberId);
     }
     else{
         return message;

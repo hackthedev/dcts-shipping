@@ -67,8 +67,9 @@ export async function hasPermission(userId, permissions, channelOrGroupId = null
     const permsToCheck = Array.isArray(permissions) ? permissions : [permissions];
 
     if (permsToCheck.length > 1) {
-        if (mode === "all") return permsToCheck.every(async p => await hasPermission(userId, p, channelOrGroupId));
-        return permsToCheck.some(async p => await hasPermission(userId, p, channelOrGroupId));
+        const results = await Promise.all(permsToCheck.map(p => hasPermission(userId, p, channelOrGroupId)));
+        if (mode === "all") return results.every(result => result === true);
+        return results.some(result => result === true);
     }
 
     const perm = permsToCheck[0];

@@ -13,6 +13,7 @@ import {saveChatMessage} from "../functions/io.mjs";
 import Logger from "../functions/logger.mjs";
 import {
     checkRateLimit,
+    emitToChannelViewers,
     generateId,
     getCastingMemberObject,
     hashPassword,
@@ -306,7 +307,8 @@ export default (io) => (socket) => {
             await saveChatMessage(castingMember);
 
             io.emit("updateMemberList");
-            io.emit("messageCreate", castingMember);
+            socket.data.memberId = member.id;
+            await emitToChannelViewers(castingMember.channel, "messageCreate", castingMember);
 
             // this join call is absolutely important so we can always emit
             // data to ourselves based on the member id. very helpful!

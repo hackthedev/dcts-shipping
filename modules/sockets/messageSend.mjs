@@ -10,6 +10,7 @@ import Logger from "@hackthedev/terminal-logger"
 import {
     checkRateLimit,
     copyObject,
+    emitToChannelViewers,
     escapeHtml,
     generateId,
     getCastingMemberObject, removeFromArray,
@@ -156,6 +157,10 @@ export default (io) => (socket) => {
             }
 
             // Check if room exists
+            if (member?.anon !== undefined && (member.anon !== true || !await hasPermission(member.author?.id, "sendAnonymousMessages"))) {
+                delete member.anon;
+            }
+
             try {
                 if (serverconfig?.groups?.[member?.group]?.channels?.categories?.[member?.category]?.channel?.[member?.channel] != null) {
                     let messageid = generateId(12);
@@ -238,7 +243,7 @@ export default (io) => (socket) => {
                         // integrate the feature for showing a marker when
                         // new messages are created and check clientside
                         // if we are in the channel or not so we display it.
-                        io.emit("messageCreate", member);
+                        await emitToChannelViewers(member.channel, "messageCreate", member);
                     }
                     // emit edit event of msg
                     else {

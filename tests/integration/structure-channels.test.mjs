@@ -288,3 +288,246 @@ describe("updateChannel", () => {
         expect(await hasPermission(USER.id, "viewChannel", CHANNEL_LOCKED)).toBe(false);
     });
 });
+
+describe("getChannelInfo", () => {
+    test("an admin gets the channel including its permissions", async () => {
+        const res = await emit(adminSocket, "getChannelInfo", auth(ADMIN, { channel: CHANNEL_LOCKED }));
+
+        expect(res?.type).toBe("success");
+        expect(res.data.id).toBe(CHANNEL_LOCKED);
+        expect(res.data.name).toBe("struct-locked");
+        expect(res.data.permissions[DEFAULT_ROLE].viewChannel).toBe(0);
+    });
+
+    test("members without manageChannels get an error and no data", async () => {
+        const res = await emit(userSocket, "getChannelInfo", auth(USER, { channel: CHANNEL_ONE }));
+
+        expect(res?.type).toBe("error");
+        expect(res.data).toBeUndefined();
+    });
+});
+
+describe("resolveChannel", () => {
+    test("returns the channel with its group and category but without permissions", async () => {
+        const res = await emit(userSocket, "resolveChannel", auth(USER, { channelId: CHANNEL_THREE }));
+
+        expect(res?.type).toBe("success");
+        expect(res.channel.id).toBe(CHANNEL_THREE);
+        expect(res.channel.name).toBe("struct-three");
+        expect(res.channel.type).toBe("voice");
+        expect(res.channel.permissions).toBeUndefined();
+        expect(res.groupId).toBe(GROUP);
+        expect(res.categoryId).toBe(CATEGORY_B);
+    });
+
+    test("a missing channel id is rejected", async () => {
+        const res = await emit(userSocket, "resolveChannel", auth(USER));
+
+        expect(res).toEqual({ type: "error", msg: "Channel ID is missing" });
+    });
+
+    test("a wrong token gets no answer", async () => {
+        const res = await emit(userSocket, "resolveChannel", { id: USER.id, token: "wrong-token", channelId: CHANNEL_ONE }, SILENCE);
+
+        expect(res).toBe(NO_RESPONSE);
+    });
+});
+
+describe("setDefaultChannel", () => {
+    test("an admin sets the default channel", async () => {
+        const res = await emit(adminSocket, "setDefaultChannel", auth(ADMIN, { value: CHANNEL_ONE }));
+
+        expect(res).toEqual({ type: "success", msg: "Default Channel was successfully set" });
+        expect(serverconfig.serverinfo.defaultChannel).toBe(CHANNEL_ONE);
+
+        const blocked = await emit(adminSocket, "deleteChannel", auth(ADMIN, { channelId: CHANNEL_ONE }));
+        expect(blocked?.type).toBe("error");
+        expect(channelsOf(GROUP, CATEGORY_A)[CHANNEL_ONE]).toBeDefined();
+    });
+
+    test("members without manageServer cannot set the default channel", async () => {
+        serverconfig.serverroles[ROLE_MOD].permissions.manageChannels = 1;
+
+        const user = await emit(userSocket, "setDefaultChannel", auth(USER, { value: CHANNEL_ONE }));
+        const mod = await emit(modSocket, "setDefaultChannel", auth(MOD, { value: CHANNEL_ONE }));
+
+        expect(user?.type).toBe("error");
+        expect(mod?.type).toBe("error");
+        expect(serverconfig.serverinfo.defaultChannel).toBe(savedDefaultChannel);
+    });
+});
+
+describe("checkChannelPermission", () => {
+    test("grants a permission the member has in the channel", async () => {
+        const res = await emit(userSocket, "checkChannelPermission", auth(USER, { permission: "viewChannel", channel: CHANNEL_OPEN }));
+
+        expect(res?.type).toBe("success");
+        expect(res.permission).toBe("granted");
+        expect(res.user.id).toBe(USER.id);
+        expect(res.user.token).toBeUndefined();
+        expect(res.user.password).toBeUndefined();
+        expect(res.user.loginName).toBeUndefined();
+    });
+
+    test("denies a permission the channel takes away", async () => {
+        const fixture = await emit(userSocket, "checkChannelPermission", auth(USER, { permission: "viewChannel", channel: CHANNEL_PRIVATE }));
+        const locked = await emit(userSocket, "checkChannelPermission", auth(USER, { permission: "sendMessages", channel: CHANNEL_LOCKED }));
+        const manage = await emit(userSocket, "checkChannelPermission", auth(USER, { permission: "manageChannels", channel: CHANNEL_OPEN }));
+
+        expect(fixture?.permission).toBe("denied");
+        expect(locked?.permission).toBe("denied");
+        expect(manage?.permission).toBe("denied");
+    });
+
+    test("administrators are granted everything", async () => {
+        const res = await emit(adminSocket, "checkChannelPermission", auth(ADMIN, { permission: "viewChannel", channel: CHANNEL_PRIVATE }));
+
+        expect(res?.permission).toBe("granted");
+        expect(res.user.id).toBe(ADMIN.id);
+    });
+
+    test("a wrong token gets no answer", async () => {
+        const res = await emit(userSocket, "checkChannelPermission", {
+            id: USER.id, token: "wrong-token", permission: "viewChannel", channel: CHANNEL_OPEN
+        }, SILENCE);
+
+        expect(res).toBe(NO_RESPONSE);
+    });
+});
+
+describe("Channel roles", () => {
+    test("addRoleToChannel lets the role read and write", async () => {
+        expect(await hasPermission(USER.id, "sendMessages", CHANNEL_LOCKED)).toBe(false);
+
+        const res = await emit(adminSocket, "addRoleToChannel", auth(ADMIN, { channel: `channel-${CHANNEL_LOCKED}`, role: ROLE_HELPER }));
+
+        expect(res?.type).toBe("success");
+        expect(channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[ROLE_HELPER]).toEqual({ readMessages: 1, sendMessages: 1 });
+        expect(channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[DEFAULT_ROLE].sendMessages).toBe(0);
+        expect(await hasPermission(USER.id, "sendMessages", CHANNEL_LOCKED)).toBe(true);
+    });
+
+    test("addRoleToChannel needs manageChannels", async () => {
+        const res = await emit(userSocket, "addRoleToChannel", auth(USER, { channel: CHANNEL_LOCKED, role: ROLE_HELPER }));
+
+        expect(res).toEqual({ type: "error", msg: "denied" });
+        expect(channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[ROLE_HELPER]).toBeUndefined();
+        expect(await hasPermission(USER.id, "sendMessages", CHANNEL_LOCKED)).toBe(false);
+    });
+
+    test("removeRoleFromChannel removes the role entry", async () => {
+        channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[ROLE_HELPER] = { readMessages: 1, sendMessages: 1 };
+        expect(await hasPermission(USER.id, "sendMessages", CHANNEL_LOCKED)).toBe(true);
+
+        const res = await emit(adminSocket, "removeRoleFromChannel", auth(ADMIN, { channel: CHANNEL_LOCKED, role: ROLE_HELPER }));
+
+        expect(res).toEqual({ type: "success", msg: "Role was successfully removed from the channel" });
+        expect(channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[ROLE_HELPER]).toBeUndefined();
+        expect(await hasPermission(USER.id, "sendMessages", CHANNEL_LOCKED)).toBe(false);
+    });
+
+    test("removeRoleFromChannel needs manageChannels", async () => {
+        channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[ROLE_HELPER] = { readMessages: 1, sendMessages: 1 };
+
+        const res = await emit(userSocket, "removeRoleFromChannel", auth(USER, { channel: CHANNEL_LOCKED, role: ROLE_HELPER }));
+
+        expect(res).toEqual({ type: "error", msg: "denied" });
+        expect(channelsOf(GROUP, CATEGORY_A)[CHANNEL_LOCKED].permissions[ROLE_HELPER]).toEqual({ readMessages: 1, sendMessages: 1 });
+    });
+});
+
+describe("getChannelTree", () => {
+    test("an admin gets every category and channel of the group", async () => {
+        const res = await emit(adminSocket, "getChannelTree", auth(ADMIN, { group: GROUP }), 4000);
+
+        expect(res?.type).toBe("success");
+        const tree = res.data.groups[GROUP];
+        expect(tree.info.name).toBe("struct-channels");
+        expect(Object.keys(tree.categories).sort()).toEqual([CATEGORY_A, CATEGORY_B]);
+        expect(Object.keys(tree.categories[CATEGORY_A].channel).sort()).toEqual([CHANNEL_ONE, CHANNEL_TWO, CHANNEL_LOCKED].sort());
+        expect(Object.keys(tree.categories[CATEGORY_B].channel)).toEqual([CHANNEL_THREE]);
+        expect(tree.categories[CATEGORY_A].channel[CHANNEL_ONE].name).toBe("struct-one");
+        expect(tree.categories[CATEGORY_A].channel[CHANNEL_ONE].permissions).toBeUndefined();
+        expect(Object.keys(res.data.groups)).toEqual([GROUP]);
+    });
+
+    test("a member only gets the channels they may view", async () => {
+        const res = await emit(userSocket, "getChannelTree", auth(USER, { group: GROUP }), 4000);
+
+        expect(res?.type).toBe("success");
+        const tree = res.data.groups[GROUP];
+        expect(Object.keys(tree.categories[CATEGORY_A].channel).sort()).toEqual([CHANNEL_ONE, CHANNEL_TWO]);
+        expect(tree.categories[CATEGORY_A].channel[CHANNEL_LOCKED]).toBeUndefined();
+        expect(Object.keys(tree.categories[CATEGORY_B].channel)).toEqual([CHANNEL_THREE]);
+    });
+
+    test("a group the member cannot view is denied", async () => {
+        const user = await emit(userSocket, "getChannelTree", auth(USER, { group: HIDDEN_GROUP }), 4000);
+        const admin = await emit(adminSocket, "getChannelTree", auth(ADMIN, { group: HIDDEN_GROUP }), 4000);
+
+        expect(user).toEqual({ type: "error", error: "Your access to this group was denied" });
+        expect(admin?.type).toBe("success");
+        expect(Object.keys(admin.data.groups[HIDDEN_GROUP].categories[HIDDEN_CATEGORY].channel)).toEqual([CHANNEL_HIDDEN]);
+    });
+
+    test("a missing group id is rejected", async () => {
+        const res = await emit(userSocket, "getChannelTree", auth(USER));
+
+        expect(res).toEqual({ error: "Missing group id" });
+    });
+});
+
+describe("updateChannelTreeSorting", () => {
+    function sorting() {
+        return JSON.stringify({
+            [CATEGORY_A]: { info: { sortId: 4 }, channels: [CHANNEL_LOCKED, CHANNEL_TWO] },
+            [CATEGORY_B]: { info: { sortId: 8 }, channels: [CHANNEL_THREE, CHANNEL_ONE] }
+        });
+    }
+
+    test("an admin reorders categories and moves a channel to another category", async () => {
+        const treeUpdate = waitForEvent(observer, "receiveChannelTree");
+
+        const res = await emit(adminSocket, "updateChannelTreeSorting", auth(ADMIN, { group: GROUP, data: sorting() }));
+
+        expect(res?.type).toBe("success");
+        expect(res.error).toBeNull();
+        expect(await treeUpdate).not.toBe(NO_RESPONSE);
+
+        const categories = serverconfig.groups[GROUP].channels.categories;
+        expect(categories[CATEGORY_A].info.sortId).toBe(4);
+        expect(categories[CATEGORY_B].info.sortId).toBe(8);
+
+        expect(Object.keys(categories[CATEGORY_A].channel).sort()).toEqual([CHANNEL_TWO, CHANNEL_LOCKED].sort());
+        expect(Object.keys(categories[CATEGORY_B].channel).sort()).toEqual([CHANNEL_ONE, CHANNEL_THREE]);
+
+        expect(categories[CATEGORY_A].channel[CHANNEL_LOCKED].sortId).toBe(1);
+        expect(categories[CATEGORY_A].channel[CHANNEL_TWO].sortId).toBe(0);
+        expect(categories[CATEGORY_B].channel[CHANNEL_THREE].sortId).toBe(1);
+        expect(categories[CATEGORY_B].channel[CHANNEL_ONE].sortId).toBe(0);
+        expect(categories[CATEGORY_B].channel[CHANNEL_ONE].name).toBe("struct-one");
+        expect(categories[CATEGORY_A].channel[CHANNEL_LOCKED].permissions[DEFAULT_ROLE].viewChannel).toBe(0);
+    });
+
+    test("the new order shows up in the channel tree", async () => {
+        await emit(adminSocket, "updateChannelTreeSorting", auth(ADMIN, { group: GROUP, data: sorting() }));
+
+        const res = await emit(adminSocket, "getChannelTree", auth(ADMIN, { group: GROUP }), 4000);
+
+        const tree = res.data.groups[GROUP];
+        expect(Object.keys(tree.categories[CATEGORY_B].channel).sort()).toEqual([CHANNEL_ONE, CHANNEL_THREE]);
+        expect(tree.categories[CATEGORY_A].channel[CHANNEL_ONE]).toBeUndefined();
+        expect(tree.categories[CATEGORY_B].info.sortId).toBe(8);
+    });
+
+    test("members without manageChannels change nothing and get no answer", async () => {
+        const before = JSON.stringify(serverconfig.groups[GROUP]);
+        const treeUpdate = waitForEvent(observer, "receiveChannelTree", () => true, SILENCE);
+
+        const res = await emit(userSocket, "updateChannelTreeSorting", auth(USER, { group: GROUP, data: sorting() }), SILENCE);
+
+        expect(res).toBe(NO_RESPONSE);
+        expect(await treeUpdate).toBe(NO_RESPONSE);
+        expect(JSON.stringify(serverconfig.groups[GROUP])).toBe(before);
+    });
+});

@@ -1,7 +1,8 @@
 import Logger from "@hackthedev/terminal-logger";
 import * as yaml from "js-yaml";
 import {AccessToken, WebhookReceiver} from "livekit-server-sdk";
-import {hasPermission} from "../../functions/chat/main.mjs";
+import {hasPermission, resolveChannelById} from "../../functions/chat/main.mjs";
+import {checkHttpAuth, validateMemberId} from "../../functions/main.mjs";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -27,7 +28,7 @@ export async function initLivekitEndpoints(){
     const webhookReceiver = new WebhookReceiver(API_KEY, API_SECRET);
 
     app.post("/token", express.json(), async (req, res) => {
-        const {roomName, participantName, memberId, channelId} = req.body;
+        const {roomName, participantName, memberId, channelId, token: memberToken} = req.body || {};
 
         if (!roomName && roomName !== 0 || !participantName) {
             res
@@ -36,13 +37,31 @@ export async function initLivekitEndpoints(){
             return;
         }
 
-        if (!await hasPermission(memberId, "useVOIP", channelId)) {
+        let authedMemberId = null;
+        if (memberId && memberToken && await validateMemberId(memberId, null, memberToken) === true) {
+            authedMemberId = String(memberId);
+        } else {
+            const authInfo = await checkHttpAuth(req);
+            if (authInfo?.valid === true && authInfo?.member?.id) authedMemberId = String(authInfo.member.id);
+        }
+
+        if (!authedMemberId) {
+            res.status(401).json({error: "You need to be logged in for this"});
+            return;
+        }
+
+        if (!resolveChannelById(channelId) || String(roomName) !== String(channelId)) {
+            res.status(403).json({error: "You're not allowed to chat here"});
+            return;
+        }
+
+        if (!await hasPermission(authedMemberId, ["useVOIP", "viewChannel"], channelId, "all")) {
             res.status(403).json({error: "You're not allowed to chat here"});
             return;
         }
 
         const at = new AccessToken(API_KEY, API_SECRET, {
-            identity: participantName,
+            identity: authedMemberId,
         });
         at.addGrant({roomJoin: true, room: roomName});
         const token = await at.toJwt();

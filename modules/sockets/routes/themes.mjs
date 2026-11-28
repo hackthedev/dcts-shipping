@@ -57,7 +57,7 @@ export async function downloadTheme(themeName){
     const cssPath = path.join(targetDir, `${themeName}.css`);
     const configPath = path.join(targetDir, "config.json");
 
-    if(themeName.includes("..") || cssPath.includes("..")) return {
+    if(typeof themeName !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,99}$/.test(themeName) || themeName.includes("..") || cssPath.includes("..")) return {
         error: "Malicious filename"
     }
 
@@ -86,6 +86,11 @@ export async function downloadTheme(themeName){
                         themesDir,
                         rel.replace(`theme/${themeName}/`, `${themeName}/`)
                     );
+
+                    if(!path.resolve(outPath).startsWith(path.resolve(themesDir) + path.sep)){
+                        entry.autodrain();
+                        return;
+                    }
 
                     if(entry.type === "Directory"){
                         fs.mkdirSync(outPath, { recursive: true });

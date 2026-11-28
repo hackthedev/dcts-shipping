@@ -699,7 +699,7 @@ class VoIP {
         const response = await fetch(this.APPLICATION_SERVER_URL + "/token", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({roomName, participantName, memberId, channelId}),
+            body: JSON.stringify({roomName, participantName, memberId, channelId, token: UserManager.getToken()}),
         });
 
         if (!response.ok) {

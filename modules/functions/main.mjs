@@ -712,9 +712,18 @@ export async function checkHttpAuth(req){
         // if session is true we can try and see if the person connected to the server while using a client/app.
         // this way the account becomes automatically linked, allowing for possibly bigger, individual limits.
         let isValid =  !! sessionResult?.valid === true
+
+        let sessionMember = null;
+        if(isValid && sessionResult?.publicKey){
+            let account = await getMemberAccountById(sessionResult.publicKey);
+            if(account?.id && serverconfig.servermembers[account.id]){
+                sessionMember = await getCastingMemberObject(serverconfig.servermembers[account.id]);
+            }
+        }
+
         return {
             valid: !!isValid,
-            member: !!isValid ? await getCastingMemberObject(serverconfig.servermembers[memberId]) : null
+            member: sessionMember
         };
     }
 

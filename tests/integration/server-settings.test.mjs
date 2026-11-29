@@ -222,3 +222,202 @@ describe("updateServerName and updateServerDesc", () => {
         expect(info().description).toBe("Sec new description");
     });
 });
+
+describe("saveMediaSettings", () => {
+    const settings = {
+        maxLocalUpload: 2048,
+        useCloudflare: true,
+        cloudflareAccountId: "sec-account",
+        cloudflareAccountToken: "sec-token",
+        cloudflareHash: "sec-hash"
+    };
+
+    test("members without manageUploads are rejected", async () => {
+        const before = Object.fromEntries(MEDIA_KEYS.map(key => [key, info()[key]]));
+
+        for (const member of [USER, MOD]) {
+            const res = await emit(socket, "saveMediaSettings", auth(member, settings));
+            expect([member.name, res?.type]).toEqual([member.name, "error"]);
+        }
+
+        expect(Object.fromEntries(MEDIA_KEYS.map(key => [key, info()[key]]))).toEqual(before);
+    });
+
+    test("administrators can save the media settings", async () => {
+        const res = await emit(socket, "saveMediaSettings", auth(ADMIN, settings));
+
+        expect(res.type).toBe("success");
+        expect(info().maxUploadStorage).toBe(2048);
+        expect(info().useCloudflareImageCDN).toBe(true);
+        expect(info().cfAccountId).toBe("sec-account");
+        expect(info().cfAccountToken).toBe("sec-token");
+        expect(info().cfHash).toBe("sec-hash");
+
+        const managed = await emit(socket, "getServerInfo", auth(ADMIN));
+        expect(managed.serverinfo.maxUploadStorage).toBe(2048);
+    });
+});
+
+describe("saveRateSettings", () => {
+    test("members without manageRateSettings are rejected", async () => {
+        const before = [info().rateLimit, info().dropInterval];
+
+        for (const member of [USER, MOD]) {
+            const res = await emit(socket, "saveRateSettings", auth(member, { newRateLimit: 1, newDropInterval: 1 }));
+            expect([member.name, res?.type]).toEqual([member.name, "error"]);
+        }
+
+        expect([info().rateLimit, info().dropInterval]).toEqual(before);
+    });
+
+    test("administrators can save the rate settings", async () => {
+        const res = await emit(socket, "saveRateSettings", auth(ADMIN, { newRateLimit: 54321, newDropInterval: 7 }));
+
+        expect(res.type).toBe("success");
+        expect(info().rateLimit).toBe(54321);
+        expect(info().dropInterval).toBe(7);
+
+        const managed = await emit(socket, "getServerInfo", auth(ADMIN));
+        expect(managed.serverinfo.rateLimit).toBe(54321);
+        expect(managed.serverinfo.dropInterval).toBe(7);
+    });
+});
+
+describe("IP info settings", () => {
+    test("administrators can read the settings", async () => {
+        const res = await emit(socket, "getIpInfoSettings", auth(ADMIN));
+        expect(res).toEqual({ ip: info().moderation.ip });
+    });
+
+    test("members cannot read the settings", async () => {
+        for (const member of [USER, MOD]) {
+            const res = await emit(socket, "getIpInfoSettings", auth(member));
+            expect([member.name, typeof res?.error, "ip" in res]).toEqual([member.name, "string", false]);
+        }
+    });
+
+    test("members cannot save the settings", async () => {
+        const before = structuredClone(info().moderation.ip);
+
+        for (const member of [USER, MOD]) {
+            const res = await emit(socket, "saveIpInfoSettings", auth(member, { ip: { blockVPN: !before.blockVPN, blacklist: ["198.51.100.7"] } }));
+            expect([member.name, typeof res?.error]).toEqual([member.name, "string"]);
+        }
+
+        expect(info().moderation.ip).toEqual(before);
+    });
+
+    test("administrators can save the settings", async () => {
+        const before = structuredClone(info().moderation.ip);
+        const res = await emit(socket, "saveIpInfoSettings", auth(ADMIN, {
+            ip: { blockVPN: !before.blockVPN, blockedCountryCodes: ["XX"], blacklist: ["198.51.100.7"] }
+        }), 3000);
+
+        expect(res).toEqual({ error: null });
+        expect(info().moderation.ip.blockVPN).toBe(!before.blockVPN);
+        expect(info().moderation.ip.blockedCountryCodes).toEqual(["XX"]);
+        expect(info().moderation.ip.blacklist).toEqual(["198.51.100.7"]);
+        expect(info().moderation.ip.blockTor).toBe(before.blockTor);
+        expect(info().moderation.ip.urlWhitelist).toEqual(before.urlWhitelist);
+
+        const read = await emit(socket, "getIpInfoSettings", auth(ADMIN));
+        expect(read.ip.blockedCountryCodes).toEqual(["XX"]);
+        expect(read.ip.blockVPN).toBe(!before.blockVPN);
+
+        const restored = await emit(socket, "saveIpInfoSettings", auth(ADMIN, { ip: before }), 3000);
+        expect(restored).toEqual({ error: null });
+        expect(info().moderation.ip).toEqual(before);
+    });
+
+    test("a wrong token gets no answer", async () => {
+        const read = await emit(socket, "getIpInfoSettings", { id: ADMIN.id, token: USER.token }, 500);
+        const write = await emit(socket, "saveIpInfoSettings", { id: ADMIN.id, token: USER.token, ip: { blacklist: ["198.51.100.8"] } }, 500);
+
+        expect(read).toBe(NO_RESPONSE);
+        expect(write).toBe(NO_RESPONSE);
+        expect(info().moderation.ip.blacklist).not.toContain("198.51.100.8");
+    });
+});
+
+describe("updateRegistration", () => {
+    test("members without manageServer are rejected", async () => {
+        const before = info().registration.enabled;
+
+        for (const member of [USER, MOD]) {
+            const res = await emit(socket, "updateRegistration", auth(member, { enabled: !before }));
+            expect([member.name, typeof res?.error]).toEqual([member.name, "string"]);
+        }
+
+        expect(info().registration.enabled).toBe(before);
+    });
+
+    test("administrators can disable and enable the registration", async () => {
+        socket.emit("updateRegistration", auth(ADMIN, { enabled: false }), () => {});
+        expect(await waitUntil(() => info().registration.enabled === false)).toBe(true);
+
+        const closed = await emit(socket, "getServerInfo", auth(USER));
+        expect(closed.serverinfo.registration).toBe(false);
+
+        socket.emit("updateRegistration", auth(ADMIN, { enabled: true }), () => {});
+        expect(await waitUntil(() => info().registration.enabled === true)).toBe(true);
+
+        const open = await emit(socket, "getServerInfo", auth(USER));
+        expect(open.serverinfo.registration).toBe(true);
+    });
+
+    test("a wrong token changes nothing", async () => {
+        const before = info().registration.enabled;
+        const res = await emit(socket, "updateRegistration", { id: ADMIN.id, token: USER.token, enabled: !before }, 500);
+
+        expect(res).toBe(NO_RESPONSE);
+        expect(info().registration.enabled).toBe(before);
+    });
+});
+
+describe("Themes, plugins and test files", () => {
+    function localThemes() {
+        return fs.readdirSync("./public/css/themes", { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    }
+
+    test("members get the installed themes", async () => {
+        const res = await emit(socket, "getThemes", auth(USER));
+
+        expect(res.error).toBeNull();
+        expect(localThemes().length).toBeGreaterThan(0);
+        for (const theme of localThemes()) expect(res.themes).toContain(theme);
+    });
+
+    test("getThemes needs a valid login", async () => {
+        const res = await emit(socket, "getThemes", { id: USER.id, token: ADMIN.token }, 500);
+        expect(res).toBe(NO_RESPONSE);
+    });
+
+    test("getThemeFiles lists the css files of a theme", async () => {
+        const theme = localThemes()[0];
+        const expected = fs.readdirSync(`./public/css/themes/${theme}`).filter(file => file.endsWith(".css"));
+        const res = await emit(socket, "getThemeFiles", theme);
+
+        expect(res.error).toBeNull();
+        expect(expected.length).toBeGreaterThan(0);
+        expect(res.files.sort()).toEqual(expected.sort());
+    });
+
+    test("getThemeFiles returns nothing for an unknown theme", async () => {
+        const res = await emit(socket, "getThemeFiles", "sec-theme-that-does-not-exist");
+        expect(res).toEqual({ error: null, files: [] });
+    });
+
+    test("getPluginList lists the installed plugin folders", async () => {
+        const folders = fs.readdirSync("./public/plugins", { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+        const res = await emit(socket, "getPluginList", auth(USER));
+
+        expect(res.type).toBe("success");
+        expect(Object.keys(res.plugins).sort()).toEqual(folders.sort());
+        for (const plugin of Object.values(res.plugins)) expect(Array.isArray(plugin.filePaths)).toBe(true);
+    });
+
+    test.skipIf(debugmode)("getTestFiles is only available in debug mode", async () => {
+        const res = await emit(socket, "getTestFiles", auth(ADMIN));
+        expect(res).toEqual({ error: "Only available in debug mode", files: null });
+    });
+});

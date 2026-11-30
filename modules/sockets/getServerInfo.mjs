@@ -63,7 +63,7 @@ export default (io) => (socket) => {
 
             if (await hasPermission(member.id, "manageServer")) {
                 // add more objects here
-                serverInfoObj.serverinfo.maxUploadStorage = serverconfig.serverinfo.maxUploadStorage
+                serverInfoObj.serverinfo.maxUploadStorageMb = serverconfig.serverinfo.maxUploadStorageMb
                 serverInfoObj.serverinfo.rateLimit = serverconfig.serverinfo.rateLimit
                 serverInfoObj.serverinfo.dropInterval = serverconfig.serverinfo.dropInterval
                 serverInfoObj.serverinfo.messageLoadLimit = serverconfig.serverinfo.messageLoadLimit
@@ -105,7 +105,7 @@ export default (io) => (socket) => {
                 if(member?.serverinfo?.instance?.contact?.owner?.name !== undefined) serverconfig.serverinfo.instance.contact.owner.name = normalizeVar(stripHTML(member.serverinfo.instance.contact.owner.name));
                 if(member?.serverinfo?.instance?.contact?.signal !== undefined) serverconfig.serverinfo.instance.contact.signal = normalizeVar(stripHTML(member.serverinfo.instance.contact.signal));
 
-                if(member?.serverinfo?.maxUploadStorage !== undefined) serverconfig.serverinfo.maxUploadStorage = normalizeVar(stripHTML(member.serverinfo.maxUploadStorage));
+                if(member?.serverinfo?.maxUploadStorageMb !== undefined) serverconfig.serverinfo.maxUploadStorageMb = normalizeVar(stripHTML(member.serverinfo.maxUploadStorageMb));
                 if(member?.serverinfo?.rateLimit !== undefined) serverconfig.serverinfo.rateLimit = normalizeVar(member.serverinfo.rateLimit);
                 if(member?.serverinfo?.dropInterval !== undefined) serverconfig.serverinfo.dropInterval = normalizeVar(stripHTML(member.serverinfo.dropInterval));
 

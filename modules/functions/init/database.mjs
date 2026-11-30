@@ -46,8 +46,10 @@ export function scheduleDbTasks(tasks) {
 export async function waitForTable(table, interval = 1000) {
     while (true) {
         const result = await queryDatabase(
-            `SELECT TABLE_NAME FROM information_schema.tables 
-             WHERE table_schema = DATABASE() AND table_name = ?`,
+            `SELECT TABLE_NAME
+             FROM information_schema.tables
+             WHERE table_schema = DATABASE()
+               AND table_name = ?`,
             [table]
         );
 
@@ -60,7 +62,7 @@ export async function waitForTable(table, interval = 1000) {
     }
 }
 
-export async function setupDbConnection(){
+export async function setupDbConnection() {
     let dbConnectionTest = await dSyncSql.testConnection({
         host: serverconfig.serverinfo.sql.host,
         port: serverconfig.serverinfo.sql.port,
@@ -70,9 +72,9 @@ export async function setupDbConnection(){
     })
 
     // if connection is invalid show it
-    if(!dbConnectionTest){
+    if (!dbConnectionTest) {
         Logger.error("Database credentials are wrong or connoection failed!!")
-        Logger.error( {...serverconfig.serverinfo.sql, password: "REDACTED"})
+        Logger.error({...serverconfig.serverinfo.sql, password: "REDACTED"})
         return;
     }
 
@@ -248,7 +250,7 @@ export async function setupDbConnection(){
         {
             name: "members",
             columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT" },
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
                 {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
                 {name: "token", type: "varchar(255)"},
                 {name: "onboarding", type: "BOOLEAN DEFAULT FALSE"},
@@ -275,7 +277,7 @@ export async function setupDbConnection(){
         {
             name: "bans",
             columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT" },
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
                 {name: "memberId", type: "varchar(100) NOT NULL UNIQUE"},
                 {name: "publicKey", type: "text NULL UNIQUE"},
                 {name: "issuerId", type: "varchar(100) NOT NULL"},
@@ -288,12 +290,196 @@ export async function setupDbConnection(){
         {
             name: "mutes",
             columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT" },
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
                 {name: "identifier", type: "text NOT NULL UNIQUE"},
                 {name: "issuerId", type: "varchar(100) NOT NULL"},
                 {name: "reason", type: "varchar(500) DEFAULT NULL"},
                 {name: "created", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
                 {name: "until", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
+            ]
+        },
+        {
+            name: "servers",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                //
+                {name: "name", type: "text NOT NULL DEFAULT 'DCTS Server'"},
+                {name: "banner_url", type: `varchar(500) DEFAULT NULL`},
+                {name: "icon", type: `varchar(500) DEFAULT NULL`},
+                {name: "about", type: `varchar(500) DEFAULT NULL`},
+                {name: "port", type: "int NOT NULL"},
+                {name: "url", type: `varchar(500) NOT NULL DEFAULT 'localhost'`},
+                {name: "maxUploadStorageMb", type: "int NOT NULL DEFAULT 1024"},
+                {name: "messengerDefaultFileUploadLimitMB", type: "int NOT NULL DEFAULT 10"},
+                {name: "maxDmParticipants", type: "int NOT NULL DEFAULT 10"},
+                {name: "slots", type: "int NOT NULL DEFAULT 100"},
+                {name: "reserved", type: "int NOT NULL DEFAULT 4"},
+                {name: "pow_difficulty", type: "int NOT NULL DEFAULT 4"},
+                {name: "registration_enabled", type: "int NOT NULL DEFAULT 1"},
+                {name: "maxLoginAttempts", type: "int NOT NULL DEFAULT 5"},
+                {name: "defaultChannel", type: "varchar(500) NOT NULL DEFAULT 0"},
+                {name: "countryCode", type: "varchar(3) DEFAULT NULL"},
+                {name: "messageLoadLimit", type: "int NOT NULL DEFAULT 50"},
+                //
+                {
+                    name: "uploadFileTypes",
+                    type: `JSON NOT NULL DEFAULT '${JSON.stringify({
+                        "allowed": [
+                            "image/png",
+                            "image/jpeg",
+                            "application/pdf",
+                            "application/json",
+                            "text/plain",
+                            "text/markdown",
+                            "image/png",
+                            "image/jpeg",
+                            "image/gif",
+                            "image/webp",
+                            "audio/mpeg",
+                            "video/mp4",
+                            "audio/vnd.wave"
+                        ],
+                        "fallback": {
+                            ".json": "application/json",
+                            ".md": "text/markdown",
+                            ".txt": "text/plain"
+                        }
+                    })}'`
+                },
+                // left for legacy, will be reworked to be fully dynamic
+                {name: "rateLimit", type: "int NOT NULL DEFAULT '512'"},
+                {name: "dropInterval", type: "int NOT NULL DEFAULT '5'"},
+                //
+                {name: "defaultTheme", type: `varchar(500) NOT NULL DEFAULT 'default'`},
+                {name: "showMemberCountryCodes", type: `int NOT NULL DEFAULT 1`},
+                {name: "inactiveMemberIgnoreTimeout", type: `varchar(255) NOT NULL DEFAULT '30 days'`},
+            ]
+        },
+        {
+            name: "server_settings_moderation_ip",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "int NOT NULL"},
+                //
+                {
+                    name: "urlWhitelist",
+                    type: `JSON NOT NULL DEFAULT '${JSON.stringify([
+                        "/^/discover(/.*)?$/",
+                        "/^/uploads(/.*)?$/",
+                        "/^/emojis(/.*)?$/"
+                    ])}'`
+                },
+                {name: "companyDomainWhitelist", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
+                {name: "blacklist", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
+                {name: "whitelist", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
+                {name: "blockedCountryCodes", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
+                {name: "blockDataCenter", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockSatellite", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockCrawler", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockBogon", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockProxy", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockVPN", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockTor", type: `int NOT NULL DEFAULT 1`},
+                {name: "blockAbuser", type: `int NOT NULL DEFAULT 1`},
+            ]
+        },
+        {
+            name: "server_settings_moderation_ratelimit",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "int NOT NULL"},
+                //
+                {name: "user_slowmode", type: `int NOT NULL DEFAULT 0`},
+                {name: "slowmode_duration", type: `varchar(200) NOT NULL DEFAULT '2 minutes'`},
+                {name: "record_history", type: `varchar(200) NOT NULL DEFAULT '14 days'`},
+                {name: "ratelimit", type: `int NOT NULL DEFAULT 0`},
+            ]
+        },
+        {
+            name: "server_settings_moderation_bans",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "int NOT NULL"},
+                //
+                {name: "allowXSSTesting", type: `int NOT NULL DEFAULT 0`},
+                {name: "displayName", type: `varchar(500) NOT NULL DEFAULT 'BANNED'`},
+                {
+                    name: "displayMessageNotice",
+                    type: `varchar(500) NOT NULL DEFAULT '<span class=\\"content-hidden\\">[ Content hidden ]</span>'`
+                },
+                {name: "ipBanDuration", type: `varchar(200) NOT NULL DEFAULT '10 minutes'`},
+                {name: "memberListHideBanned", type: `int NOT NULL DEFAULT 1`},
+            ]
+        },
+        {
+            name: "server_settings_contact",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "int NOT NULL"},
+                //
+                {name: "email", type: `varchar(500) DEFAULT NULL`},
+                {name: "website", type: `varchar(500) DEFAULT NULL`},
+                {name: "reddit", type: `varchar(500) DEFAULT NULL`},
+                {name: "discord", type: `varchar(500) DEFAULT NULL`},
+                {name: "github", type: `varchar(500) DEFAULT NULL`},
+                {name: "signal", type: `varchar(500) DEFAULT NULL`},
+                {name: "owner", type: `text DEFAULT NULL`},
+            ]
+        },
+        {
+            name: "server_settings_discovery",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "int NOT NULL"},
+                //
+                {name: "enabled", type: `int NOT NULL DEFAULT 1`},
+                {name: "networkSyncing", type: `int NOT NULL DEFAULT 1`},
+                {name: "defaultStatus", type: `varchar(255) NOT NULL DEFAULT 'verified'`},
+            ]
+        },
+        {
+            name: "server_registration_codes",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "int NOT NULL"},
+                //
+                {name: "code", type: `varchar(500) NOT NULL`},
+                {name: "expires", type: `bigint NOT NULL DEFAULT -1`},
+                {name: "max_uses", type: `int NOT NULL DEFAULT -1`},
+            ]
+        },
+        {
+            name: "roles",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
+                {name: "serverId", type: "varchar(100) NOT NULL"},
+                //
+                {name: "name", type: "varchar(255) NOT NULL"},
+                {name: "color", type: "varchar(100) DEFAULT 'white'"},
+                {name: "background", type: "varchar(100) DEFAULT NULL"},
+                {name: "backgroundClip", type: "varchar(255) DEFAULT NULL"},
+                {name: "icon", type: "varchar(100) DEFAULT NULL"},
+                {name: "deletable", type: "int DEFAULT 1"},
+                {name: "sortId", type: "int DEFAULT 9999"},
+                {name: "displaySeparate", type: "int DEFAULT 0"},
+            ]
+        },
+        {
+            name: "role_permissions",
+            columns: [
+                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "roleId", type: "varchar(100) NOT NULL"},
+                //
+                {name: "permission_name", type: "varchar(255) NOT NULL"},
+                {name: "permission_value", type: "TEXT NOT NULL"},
             ]
         },
     ];
@@ -304,8 +490,8 @@ export async function setupDbConnection(){
             enabled: serverconfig.serverinfo.reports.enabled,
             interval: toSeconds("12 hours"),
             query: `
-                    DELETE
-                    ml
+                DELETE
+                ml
                         FROM message_logs ml
                         LEFT JOIN messages m
                         ON m.messageId = ml.messageId
@@ -313,7 +499,7 @@ export async function setupDbConnection(){
                         ON JSON_UNQUOTE(JSON_EXTRACT(r.reportData, '$.messageId')) = ml.messageId
                         WHERE m.messageId IS NULL
                         AND r.id IS NULL;
-                `,
+            `,
         },
     ];
 
@@ -323,10 +509,22 @@ export async function setupDbConnection(){
     }
 
     // then wait for these tables to exist to avoid errors
-    const criticalTables = ["members", "messages", "cache", "migrations", "message_logs", "reports"];
+    const criticalTables = ["members", "messages", "cache", "migrations", "message_logs", "reports", "role_permissions", "roles"];
     for (const t of criticalTables) {
         await waitForTable(t);
     }
+
+    // important for preventing a data mess
+    await db.queryDatabase(`
+        ALTER TABLE role_permissions
+            ADD CONSTRAINT uq_role_permission
+                UNIQUE (roleId, permission_name),
+        ADD CONSTRAINT fk_role_permissions_role
+            FOREIGN KEY (roleId) REFERENCES roles(id)
+            ON
+        DELETE
+        CASCADE
+    `);
 
     // after the tables exist etc we will fire up our awesome new job(s)
     scheduleDbTasks(dbTasks);

@@ -1,6 +1,9 @@
 import Logger from "@hackthedev/terminal-logger";
 
 const GATEWAY_VERSION = 10;
+const INTENT_GUILDS = 1 << 0;
+const INTENT_GUILD_MESSAGES = 1 << 9;
+const INTENT_MESSAGE_CONTENT = 1 << 15;
 export class DiscordClient {
     constructor({token, apiBase, onReady, onMessage}) {
         this.token = token;
@@ -97,6 +100,17 @@ export class DiscordClient {
 
     handlePacket(packet) {
         if (packet?.s != null) this.lastSequence = packet.s;
+
+        if (packet.op === 10) {
+            this.startHeartbeat(packet.d.heartbeat_interval);
+
+                this.send(2, {
+                    token: this.token,
+                    intents: INTENT_GUILDS | INTENT_GUILD_MESSAGES | INTENT_MESSAGE_CONTENT,
+                    properties: {os: process.platform, browser: "dcts", device: "dcts"}
+                });
+            return;
+        }
 
     }
 }

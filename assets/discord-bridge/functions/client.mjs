@@ -9,8 +9,10 @@ export class DiscordClient {
         this.onMessage = onMessage;
 
         this.socket = null;
+        this.heartbeatTimer = null;
         this.lastSequence = null;
         this.gatewayUrl = null;
+        this.heartbeatAcked = true;
         this.stopped = false;
     }
 
@@ -81,6 +83,16 @@ export class DiscordClient {
     send(op, d) {
         if (this.socket?.readyState !== WebSocket.OPEN) return;
         this.socket.send(JSON.stringify({op, d}));
+    }
+
+    startHeartbeat(interval) {
+        clearInterval(this.heartbeatTimer);
+        this.heartbeatAcked = true;
+
+        this.heartbeatTimer = setInterval(() => {
+            this.heartbeatAcked = false;
+            this.send(1, this.lastSequence);
+        }, interval);
     }
 
     handlePacket(packet) {

@@ -54,4 +54,14 @@ export class DiscordClient {
         this.connect();
     }
 
+    connect() {
+        if (this.stopped) return;
+
+        const canResume = this.sessionId && this.resumeUrl;
+        const base = (canResume ? this.resumeUrl : this.gatewayUrl).replace(/\/+$/, "");
+        const socket = new WebSocket(`${base}/?v=${GATEWAY_VERSION}&encoding=json`);
+        this.socket = socket;
+
+    }
+
 }

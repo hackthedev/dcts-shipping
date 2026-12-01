@@ -398,7 +398,7 @@ class UserManager {
         }
 
         if (token == null || token.length <= 0) {
-            return null;
+            return this.generateId(48);
         } else {
             return token;
         }

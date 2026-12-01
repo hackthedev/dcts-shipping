@@ -15,6 +15,8 @@ export class DiscordClient {
         this.heartbeatTimer = null;
         this.reconnectTimer = null;
         this.lastSequence = null;
+        this.sessionId = null;
+        this.resumeUrl = null;
         this.gatewayUrl = null;
         this.heartbeatAcked = true;
         this.reconnectAttempts = 0;
@@ -101,9 +103,16 @@ export class DiscordClient {
 
             if (this.stopped) return;
 
+            if (event.code === 4007 || event.code === 4009) this.resetSession();
             this.scheduleReconnect();
         });
 
+    }
+
+    resetSession() {
+        this.sessionId = null;
+        this.resumeUrl = null;
+        this.lastSequence = null;
     }
 
     scheduleReconnect() {
@@ -144,11 +153,15 @@ export class DiscordClient {
         if (packet.op === 10) {
             this.startHeartbeat(packet.d.heartbeat_interval);
 
+            if (this.sessionId && this.resumeUrl) {
+                this.send(6, {token: this.token, session_id: this.sessionId, seq: this.lastSequence});
+            } else {
                 this.send(2, {
                     token: this.token,
                     intents: INTENT_GUILDS | INTENT_GUILD_MESSAGES | INTENT_MESSAGE_CONTENT,
                     properties: {os: process.platform, browser: "dcts", device: "dcts"}
                 });
+            }
             return;
         }
 
@@ -165,9 +178,16 @@ export class DiscordClient {
         if (packet.op !== 0) return;
 
         if (packet.t === "READY") {
+            this.sessionId = packet.d.session_id;
+            this.resumeUrl = packet.d.resume_gateway_url;
             this.user = packet.d.user;
             this.reconnectAttempts = 0;
             Promise.resolve(this.onReady?.(packet.d)).catch(error => Logger.error(error));
+            return;
+        }
+
+        if (packet.t === "RESUMED") {
+            this.reconnectAttempts = 0;
             return;
         }
 

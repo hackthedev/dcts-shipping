@@ -1,3 +1,5 @@
+import {resolveClientIp} from "./network.mjs";
+
 export function rateLimit({ windowMs = 10_000, ipLimit = 30, sigLimit = 120, trustProxy = true } = {}) {
     const ipMap = new Map();
     const sigMap = new Map();
@@ -5,14 +7,10 @@ export function rateLimit({ windowMs = 10_000, ipLimit = 30, sigLimit = 120, tru
     const now = () => Date.now();
 
     const getIp = (req) => {
-        if (trustProxy) {
-            const xf = req.headers['x-forwarded-for'];
-            if (typeof xf === 'string' && xf.length > 0) {
-                const first = xf.split(',')[0].trim();
-                if (first) return first;
-            }
-        }
-        return req.ip || req.connection?.remoteAddress || req.socket?.remoteAddress || 'unknown';
+        const remote = req.socket?.remoteAddress || req.connection?.remoteAddress || req.ip;
+
+        if (trustProxy) return resolveClientIp(remote, req.headers) || 'unknown';
+        return remote || 'unknown';
     };
 
     const touch = (map, key, limit) => {

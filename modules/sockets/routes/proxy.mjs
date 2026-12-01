@@ -1,12 +1,13 @@
 import path from "path";
 import crypto from "crypto";
 import fetch from "node-fetch";
-import dns from "dns/promises";
-import net from "net";
 import {rateLimit} from "../../functions/ratelimit.mjs";
 import {app} from "../../functions/init/web.mjs";
 import fs from "fs";
 import Logger from "../../functions/logger.mjs";
+import {assertSafeHost, isBlockedIp, safeAgent} from "../../functions/network.mjs";
+
+export {assertSafeHost, isBlockedIp};
 
 const CACHE_DIR = "./cache/proxy";
 const TTL = 1000 * 60 * 60 * 24;
@@ -30,50 +31,6 @@ setInterval(() => {
         } catch {}
     }
 }, 1000 * 60 * 30);
-
-export function isBlockedIp(ip) {
-    if (net.isIP(ip) === 4) {
-        const p = ip.split(".").map(Number);
-        if (p[0] === 10) return true;
-        if (p[0] === 127) return true;
-        if (p[0] === 0) return true;
-        if (p[0] === 169 && p[1] === 254) return true;
-        if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
-        if (p[0] === 192 && p[1] === 168) return true;
-        return false;
-    }
-
-    if (net.isIP(ip) === 6) {
-        const v = ip.toLowerCase();
-        if (v === "::1" || v === "::") return true;
-        if (v.startsWith("fc") || v.startsWith("fd")) return true;
-        if (v.startsWith("fe80:")) return true;
-        if (v.startsWith("::ffff:")) {
-            const mapped = v.slice(7);
-            if (net.isIP(mapped) === 4) return isBlockedIp(mapped);
-            return true;
-        }
-        return false;
-    }
-
-    return true;
-}
-
-export async function assertSafeHost(hostname) {
-    if (!hostname) throw new Error("Invalid host");
-
-    if (net.isIP(hostname)) {
-        if (isBlockedIp(hostname)) throw new Error("Blocked host");
-        return;
-    }
-
-    const records = await dns.lookup(hostname, { all: true });
-    if (!records.length) throw new Error("DNS failed");
-
-    for (const record of records) {
-        if (isBlockedIp(record.address)) throw new Error("Blocked host");
-    }
-}
 
 function normalizeType(type) {
     return String(type || "").split(";")[0].trim().toLowerCase();
@@ -139,6 +96,7 @@ app.get("/proxy", proxyLimiter, async (req, res) => {
         const r = await fetch(parsed.toString(), {
             timeout: 7000,
             redirect: "error",
+            agent: safeAgent(parsed),
             size: MAX_BYTES
         });
 

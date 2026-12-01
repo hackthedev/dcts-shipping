@@ -15,6 +15,7 @@ import {getBan} from "../ban-system/helpers.mjs";
 import {saveConfig, serverconfig} from "../init/config.mjs";
 import {signer} from "../init/general.mjs";
 import {getMemberAccountById} from "../member.mjs";
+import {resolveClientIp} from "../network.mjs";
 
 export async function getMemberLastOnline(memberId) {
     if (!memberId || !serverconfig.servermembers[memberId]) {
@@ -683,9 +684,7 @@ export async function getChannelTree(member) {
 }
 
 export function getSocketIp(socket){
-    return socket?.handshake?.headers["x-forwarded-for"]?.split(",")[0].trim()
-        || socket?.handshake?.headers["x-real-ip"]
-        || socket?.handshake?.address;
+    return resolveClientIp(socket?.handshake?.address, socket?.handshake?.headers);
 }
 
 export function findInJson(obj, keyToFind, valueToFind, returnPath = false) {

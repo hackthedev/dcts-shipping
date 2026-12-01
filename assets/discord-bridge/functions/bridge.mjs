@@ -2,6 +2,9 @@ import Logger from "@hackthedev/terminal-logger";
 import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
+import {DiscordClient} from "./client.mjs";
+
+let client = null;
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
 function parseChannels(value) {
     if (value && typeof value === "object") return value;
@@ -45,4 +48,21 @@ function getDiscordChannelId(dctsChannelId) {
 function getDctsChannelId(discordChannelId) {
     const entry = Object.entries(getSettings().channels).find(([, target]) => String(target) === String(discordChannelId));
     return entry ? entry[0] : null;
+}
+
+export async function initDiscordBridge() {
+    settings = loadSettings();
+    if (!settings.enabled) return;
+
+    client = new DiscordClient({
+        token: settings.token,
+        apiBase: settings.apiBase,
+    });
+
+    try {
+        await client.start();
+    } catch (error) {
+        Logger.error(`Discord bridge could not connect (${error.message})`);
+        client = null;
+    }
 }

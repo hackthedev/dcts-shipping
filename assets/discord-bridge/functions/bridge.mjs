@@ -3,6 +3,17 @@ import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
+function parseChannels(value) {
+    if (value && typeof value === "object") return value;
+
+    const channels = {};
+    for (const pair of String(value ?? "").split(",")) {
+        const [dctsChannelId, discordChannelId] = pair.split("=").map(part => part.trim());
+        if (dctsChannelId && /^\d+$/.test(discordChannelId ?? "")) channels[dctsChannelId] = discordChannelId;
+    }
+    return channels;
+}
+
 function loadSettings() {
     let config = {};
     try {
@@ -16,6 +27,7 @@ function loadSettings() {
         enabled: config?.enabled === true,
         token: process.env.DISCORD_BOT_TOKEN || stored.token || "",
         apiBase: process.env.DISCORD_API_BASE || stored.apiBase || "https://discord.com/api/v10",
+        channels: parseChannels(stored.channels)
     };
 }
 

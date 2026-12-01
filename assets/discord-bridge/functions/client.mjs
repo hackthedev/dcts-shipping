@@ -17,6 +17,7 @@ export class DiscordClient {
         this.gatewayUrl = null;
         this.heartbeatAcked = true;
         this.stopped = false;
+        this.user = null;
     }
 
     async request(method, path, body = null, retry = true) {
@@ -127,6 +128,14 @@ export class DiscordClient {
 
         if (packet.op === 1) {
             this.send(1, this.lastSequence);
+            return;
+        }
+
+        if (packet.op !== 0) return;
+
+        if (packet.t === "READY") {
+            this.user = packet.d.user;
+            Promise.resolve(this.onReady?.(packet.d)).catch(error => Logger.error(error));
             return;
         }
 

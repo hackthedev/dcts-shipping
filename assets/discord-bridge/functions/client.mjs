@@ -21,6 +21,8 @@ export class DiscordClient {
             signal: AbortSignal.timeout(15000)
         });
 
+        if (response.status === 204) return null;
+
         const data = await response.json().catch(() => null);
         if (!response.ok) {
             const error = new Error(`Discord API ${method} ${path.split("?")[0].replace(/\/webhooks\/(\d+)\/[^/?]+/, "/webhooks/$1/…")} failed with ${response.status}`);

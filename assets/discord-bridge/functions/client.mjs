@@ -115,6 +115,8 @@ export class DiscordClient {
             this.scheduleReconnect();
         });
 
+        socket.addEventListener("error", () => {
+        });
     }
 
     resetSession() {

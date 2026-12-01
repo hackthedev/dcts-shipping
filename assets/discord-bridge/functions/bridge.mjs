@@ -41,3 +41,8 @@ function getDiscordChannelId(dctsChannelId) {
     const target = getSettings().channels[String(dctsChannelId)];
     return target ? String(target) : null;
 }
+
+function getDctsChannelId(discordChannelId) {
+    const entry = Object.entries(getSettings().channels).find(([, target]) => String(target) === String(discordChannelId));
+    return entry ? entry[0] : null;
+}

@@ -280,3 +280,278 @@ describe("sendDmMessage and getDmRoomMessages", () => {
         expect(res.messages).toBeNull();
     });
 });
+
+describe("Unread counters", () => {
+    test("getAllUnread counts messages of other participants", async () => {
+        const forUser = await emit(userSocket, "getAllUnread", auth(USER), 4000);
+        const forAdmin = await emit(adminSocket, "getAllUnread", auth(ADMIN), 4000);
+
+        expect(forUser.type).toBe("success");
+        expect(Number(forUser.unreads[room])).toBe(1);
+        expect(Number(forUser.total)).toBe(1);
+        expect(Number(forAdmin.unreads[room])).toBe(1);
+    });
+
+    test("getAllUnread needs a valid login", async () => {
+        const res = await emit(userSocket, "getAllUnread", { id: USER.id, token: ADMIN.token }, 4000);
+
+        expect(res.type).toBe("error");
+        expect(res.unreads).toBeUndefined();
+    });
+
+    test("markDmAsRead validates the request", async () => {
+        const missing = await emit(userSocket, "markDmAsRead", auth(USER), 4000);
+        const badMessage = await emit(userSocket, "markDmAsRead", auth(USER, { messageId: "123" }), 4000);
+        const badRoom = await emit(userSocket, "markDmAsRead", auth(USER, { roomId: "123" }), 4000);
+        const wrongToken = await emit(userSocket, "markDmAsRead", { id: USER.id, token: ADMIN.token, roomId: room }, 4000);
+
+        expect(missing.error).toBe("messageId or roomId required");
+        expect(badMessage.error).toBe("invalid messageId");
+        expect(badRoom.error).toBe("invalid roomId");
+        expect(wrongToken.error).toBe("unauthorized");
+
+        const rows = await queryDatabase(`SELECT id FROM dm_reads WHERE memberId = ?`, [USER.id]);
+        expect(rows.length).toBe(0);
+    });
+
+    test("marking a message as read stores its timestamp", async () => {
+        const res = await emit(userSocket, "markDmAsRead", auth(USER, { messageId: firstMessageId }), 4000);
+        expect(res).toEqual({ error: null });
+
+        const message = await queryDatabase(`SELECT createdAt FROM dms WHERE messageId = ?`, [firstMessageId]);
+        const reads = await queryDatabase(`SELECT targetId, lastReadAt FROM dm_reads WHERE memberId = ?`, [USER.id]);
+        expect(reads.length).toBe(1);
+        expect(reads[0].targetId).toBe(room);
+        expect(Number(reads[0].lastReadAt)).toBe(Number(message[0].createdAt));
+
+        const unread = await emit(userSocket, "getAllUnread", auth(USER), 4000);
+        expect(unread.unreads[room]).toBeUndefined();
+        expect(Number(unread.total)).toBe(0);
+    });
+
+    test("marking a room as read clears the counter of that member only", async () => {
+        const res = await emit(adminSocket, "markDmAsRead", auth(ADMIN, { roomId: room }), 4000);
+        expect(res).toEqual({ error: null });
+
+        const reads = await queryDatabase(`SELECT lastReadAt FROM dm_reads WHERE memberId = ? AND targetId = ?`, [ADMIN.id, room]);
+        expect(reads.length).toBe(1);
+
+        const forAdmin = await emit(adminSocket, "getAllUnread", auth(ADMIN), 4000);
+        expect(forAdmin.unreads[room]).toBeUndefined();
+
+        const text = `${MARK} unread again`;
+        const sent = await emit(adminSocket, "sendDmMessage", dm(ADMIN, room, text), 4000);
+        expect(sent.error).toBeNull();
+
+        const forUser = await emit(userSocket, "getAllUnread", auth(USER), 4000);
+        const stillRead = await emit(adminSocket, "getAllUnread", auth(ADMIN), 4000);
+        expect(Number(forUser.unreads[room])).toBe(1);
+        expect(stillRead.unreads[room]).toBeUndefined();
+    });
+});
+
+describe("DM room participants", () => {
+    test("adding validates the request", async () => {
+        const badRoom = await emit(adminSocket, "addDmRoomParticipant", auth(ADMIN, { roomId: "123", memberId: OTHER.id }), 4000);
+        const badMember = await emit(adminSocket, "addDmRoomParticipant", auth(ADMIN, { roomId: room, memberId: "123" }), 4000);
+        const wrongToken = await emit(adminSocket, "addDmRoomParticipant", { id: ADMIN.id, token: USER.token, roomId: room, memberId: OTHER.id }, 4000);
+
+        expect(badRoom.error).toBe("invalid roomId");
+        expect(badMember.error).toBe("invalid memberId");
+        expect(wrongToken.error).toBe("unauthorized");
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id]);
+    });
+
+    test("members outside the room cannot add anybody", async () => {
+        const res = await emit(modSocket, "addDmRoomParticipant", auth(MOD, { roomId: room, memberId: MOD.id }), 4000);
+
+        expect(res.error).toBe("unauthorized");
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id]);
+    });
+
+    test("a participant can add a member", async () => {
+        const added = waitForEvent(userSocket, "dmParticipantAdded", () => true, 3000);
+        const invitation = waitForEvent(otherSocket, "roomInvitation", () => true, 3000);
+        const res = await emit(adminSocket, "addDmRoomParticipant", auth(ADMIN, { roomId: room, memberId: OTHER.id }), 4000);
+
+        expect(res).toEqual({ error: null });
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id, OTHER.id]);
+        expect(await added).toEqual({ roomId: room, memberId: OTHER.id });
+        expect(await invitation).toEqual({ roomId: room });
+
+        const rooms = await emit(otherSocket, "getDmRooms", auth(OTHER), 4000);
+        expect(rooms.rooms.some(item => item.roomId === room)).toBe(true);
+
+        const messages = await emit(otherSocket, "getDmRoomMessages", auth(OTHER, { roomId: room }), 4000);
+        expect(Object.keys(messages.messages)).toContain(firstMessageId);
+    });
+
+    test("a member cannot be added twice", async () => {
+        const res = await emit(userSocket, "addDmRoomParticipant", auth(USER, { roomId: room, memberId: OTHER.id }), 4000);
+
+        expect(res.error).toBe("already in room");
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id, OTHER.id]);
+    });
+
+    test("removing validates the request", async () => {
+        const badRoom = await emit(adminSocket, "removeDmRoomParticipant", auth(ADMIN, { roomId: "123", memberId: OTHER.id }), 4000);
+        const badMember = await emit(adminSocket, "removeDmRoomParticipant", auth(ADMIN, { roomId: room, memberId: "123" }), 4000);
+        const unknownRoom = await emit(adminSocket, "removeDmRoomParticipant", auth(ADMIN, { roomId: "399999999999", memberId: OTHER.id }), 4000);
+        const notInRoom = await emit(adminSocket, "removeDmRoomParticipant", auth(ADMIN, { roomId: room, memberId: MOD.id }), 4000);
+        const wrongToken = await emit(adminSocket, "removeDmRoomParticipant", { id: ADMIN.id, token: USER.token, roomId: room, memberId: OTHER.id }, 4000);
+
+        expect(badRoom.error).toBe("invalid roomId");
+        expect(badMember.error).toBe("invalid memberId");
+        expect(unknownRoom.error).toBe("room not found");
+        expect(notInRoom.error).toBe("not in room");
+        expect(wrongToken.error).toBe("unauthorized");
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id, OTHER.id]);
+    });
+
+    test("only the creator can remove other participants", async () => {
+        const fromParticipant = await emit(userSocket, "removeDmRoomParticipant", auth(USER, { roomId: room, memberId: OTHER.id }), 4000);
+        const fromOutsider = await emit(modSocket, "removeDmRoomParticipant", auth(MOD, { roomId: room, memberId: OTHER.id }), 4000);
+
+        expect(fromParticipant.error).toBe("unauthorized");
+        expect(fromOutsider.error).toBe("unauthorized");
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id, OTHER.id]);
+    });
+
+    test("the creator can remove a participant", async () => {
+        const removed = waitForEvent(userSocket, "dmParticipantRemoved", () => true, 3000);
+        const res = await emit(adminSocket, "removeDmRoomParticipant", auth(ADMIN, { roomId: room, memberId: OTHER.id }), 4000);
+
+        expect(res).toEqual({ error: null });
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id]);
+        expect(await removed).toEqual({ roomId: room, memberId: OTHER.id });
+
+        const messages = await emit(otherSocket, "getDmRoomMessages", auth(OTHER, { roomId: room }), 4000);
+        expect(messages.messages).toBeNull();
+    });
+
+    test("a participant can leave on their own", async () => {
+        const added = await emit(userSocket, "addDmRoomParticipant", auth(USER, { roomId: room, memberId: OTHER.id }), 4000);
+        expect(added).toEqual({ error: null });
+
+        const res = await emit(otherSocket, "removeDmRoomParticipant", auth(OTHER, { roomId: room, memberId: OTHER.id }), 4000);
+        expect(res).toEqual({ error: null });
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id]);
+        expect((await roomRows(room)).length).toBe(1);
+    });
+
+    test("the room is deleted when the last participant leaves", async () => {
+        const created = await emit(otherSocket, "createDmRoom", auth(OTHER, { participants: [] }), 4000);
+        expect(created.error).toBeNull();
+        expect(await participants(created.roomId)).toEqual([OTHER.id]);
+
+        const joined = await emit(otherSocket, "joinDmRoom", auth(OTHER, { roomId: created.roomId }), 4000);
+        expect(joined).toEqual({ error: null });
+
+        const deleted = waitForEvent(otherSocket, "roomDeleted", () => true, 3000);
+        const res = await emit(otherSocket, "removeDmRoomParticipant", auth(OTHER, { roomId: created.roomId, memberId: OTHER.id }), 4000);
+
+        expect(res).toEqual({ error: null });
+        expect(await participants(created.roomId)).toEqual([]);
+        expect((await roomRows(created.roomId)).length).toBe(0);
+        expect(await deleted).toEqual({ roomId: created.roomId });
+    });
+});
+
+describe("deleteDmRoom", () => {
+    test("the room id is required", async () => {
+        const missing = await emit(adminSocket, "deleteDmRoom", auth(ADMIN), 4000);
+        const wrongToken = await emit(adminSocket, "deleteDmRoom", { id: ADMIN.id, token: USER.token, roomId: room }, 4000);
+
+        expect(missing.error).toBe("roomId missing");
+        expect(wrongToken.error).toBe("unauthorized");
+        expect((await roomRows(room)).length).toBe(1);
+    });
+
+    test("unknown rooms are reported", async () => {
+        const res = await emit(adminSocket, "deleteDmRoom", auth(ADMIN, { roomId: "399999999999" }), 4000);
+        expect(res.error).toContain("Room not found");
+    });
+
+    test("members outside the room cannot delete it", async () => {
+        const res = await emit(modSocket, "deleteDmRoom", auth(MOD, { roomId: room }), 4000);
+
+        expect(typeof res.error).toBe("string");
+        expect((await roomRows(room)).length).toBe(1);
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id]);
+    });
+
+    test("a participant who is not the creator only leaves the room", async () => {
+        const added = await emit(adminSocket, "addDmRoomParticipant", auth(ADMIN, { roomId: room, memberId: OTHER.id }), 4000);
+        expect(added).toEqual({ error: null });
+
+        const res = await emit(otherSocket, "deleteDmRoom", auth(OTHER, { roomId: room }), 4000);
+
+        expect(res).toEqual({ error: null });
+        expect((await roomRows(room)).length).toBe(1);
+        expect(await participants(room)).toEqual([ADMIN.id, USER.id]);
+    });
+
+    test("the creator deletes the room for everybody", async () => {
+        const deleted = waitForEvent(userSocket, "roomDeleted", () => true, 3000);
+        const res = await emit(adminSocket, "deleteDmRoom", auth(ADMIN, { roomId: room }), 4000);
+
+        expect(res).toEqual({ error: null });
+        expect((await roomRows(room)).length).toBe(0);
+        expect((await deleted).roomId).toBe(room);
+
+        const rooms = await emit(userSocket, "getDmRooms", auth(USER), 4000);
+        expect((rooms.rooms ?? []).some(item => item.roomId === room)).toBe(false);
+    });
+});
+
+describe("System messages", () => {
+    test("sendSystemMessage creates a system room and stores the message", async () => {
+        const invitation = waitForEvent(otherSocket, "roomInvitation", () => true, 3000);
+        const payload = await sendSystemMessage(OTHER.id, `${MARK} system one`);
+        const roomId = payload.data.roomId;
+
+        expect(roomId).toHaveLength(12);
+        expect(payload.data.author).toEqual({ id: "system" });
+        expect(payload.data.message[OTHER.id]).toBe(`${MARK} system one`);
+        expect(payload.meta.author.name).toBe("System");
+        expect(await invitation).toEqual({ roomId });
+
+        const rooms = await roomRows(roomId);
+        expect(rooms.length).toBe(1);
+        expect(rooms[0].creatorId).toBe("system");
+        expect(await participants(roomId)).toEqual([OTHER.id, "system"]);
+
+        const rows = await queryDatabase(`SELECT authorId, message FROM dms WHERE roomId = ?`, [roomId]);
+        expect(rows.length).toBe(1);
+        expect(rows[0].authorId).toBe("system");
+        expect(JSON.parse(rows[0].message).data.message[OTHER.id]).toBe(`${MARK} system one`);
+
+        const visible = await emit(otherSocket, "getDmRooms", auth(OTHER), 4000);
+        expect(visible.rooms.some(item => item.roomId === roomId)).toBe(true);
+    });
+
+    test("further system messages reuse the room and reach the joined member", async () => {
+        const existing = await queryDatabase(`SELECT roomId FROM dm_rooms WHERE creatorId = 'system' AND roomId IN (SELECT roomId FROM dm_room_participants WHERE memberId = ?)`, [OTHER.id]);
+        expect(existing.length).toBe(1);
+        const roomId = existing[0].roomId;
+
+        const joined = await emit(otherSocket, "joinDmRoom", auth(OTHER, { roomId }), 4000);
+        expect(joined).toEqual({ error: null });
+
+        const delivered = waitForEvent(otherSocket, "newDmMessage", data => data?.payload?.data?.roomId === roomId, 3000);
+        const outsider = waitForEvent(userSocket, "newDmMessage", data => data?.payload?.data?.roomId === roomId, 600);
+        const payload = await sendSystemMessage(OTHER.id, `${MARK} system two`);
+
+        expect(payload.data.roomId).toBe(roomId);
+        expect((await delivered).payload.data.message[OTHER.id]).toBe(`${MARK} system two`);
+        expect(await outsider).toBe(NO_RESPONSE);
+
+        const rows = await queryDatabase(`SELECT messageId FROM dms WHERE roomId = ?`, [roomId]);
+        expect(rows.length).toBe(2);
+    });
+
+    test("sendSystemMessage needs a target and a text", async () => {
+        await expect(sendSystemMessage(null, "text")).rejects.toThrow();
+        await expect(sendSystemMessage(OTHER.id, "")).rejects.toThrow();
+    });
+});

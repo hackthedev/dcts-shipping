@@ -1,0 +1,26 @@
+import Logger from "@hackthedev/terminal-logger";
+import fs from "fs";
+import path from "path";
+import {fileURLToPath} from "url";
+const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
+function loadSettings() {
+    let config = {};
+    try {
+        config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+    } catch (error) {
+        Logger.warn(`Discord bridge: could not read config.json (${error.message})`);
+    }
+
+    const stored = config?.settings ?? {};
+    return {
+        enabled: config?.enabled === true,
+        token: process.env.DISCORD_BOT_TOKEN || stored.token || "",
+        apiBase: process.env.DISCORD_API_BASE || stored.apiBase || "https://discord.com/api/v10",
+    };
+}
+
+let settings = loadSettings();
+
+function getSettings() {
+    return settings;
+}

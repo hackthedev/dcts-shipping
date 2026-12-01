@@ -19,6 +19,7 @@ You can find more infos about us [here](https://docs.dcts.community/Lore/About%2
 DCTS is not just a project. Its  a vision about an independent, reliable, decentralized communication **platform**. Some of the features we are really proud of are:
 
 - not vibe coded,
+- fully independent,
 - encrypted server direct messages (DMs),
 - dedicated desktop client with enhanced client functionality,
 - a **fully featured** mobile app (android and on google play!) with the same client enhancements,
@@ -35,7 +36,9 @@ If you wanna learn more about DCTS, checkout [our website!](https://dcts.communi
 
 ## Installing
 
-A guide on how to setup DCTS manually or with Docker can be found online [here](https://docs.dcts.community/Getting%20started) or in the `/docs/` folder » `Getting started.md`.
+DCTS features a setup wizard that will automatically install and setup all prerequisites needed while still allowing you to configure custom connections, like using an existing database server. Install instructions can be found [on our documentation page](https://docs.dcts.community/Getting%20started) or [here on github](https://github.com/hackthedev/dcts-shipping/blob/main/docs/Getting%20started.md).
+
+![img.png](img.png)
 
 ---
 
@@ -55,6 +58,7 @@ To stay independent DCTS will only accept donations and no investors or alike. U
 
 ### Bun:
 
+- ✔️ 1.4.4
 - ✔️ 1.4.3
 - ✔️ 1.3.14
 - ✔️ 1.3.11

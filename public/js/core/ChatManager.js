@@ -558,7 +558,7 @@ class ChatManager {
     }
 
     static async userJoined(onboardingFlag = false, passwordFlag = null, loginNameFlag = null, accessCode = null, initial = false, callback = null, keySolution = null) {
-        if (UserManager.getUsername() != null && UserManager.getID !== null && UserManager.getToken() !== null) {
+        if (UserManager.getUsername() != null && UserManager.getID() !== null && UserManager.getToken() !== null) {
             var username = UserManager.getUsername();
 
             let knownServers = "";

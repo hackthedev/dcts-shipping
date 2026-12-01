@@ -74,7 +74,7 @@ export async function setupDbConnection() {
     // if connection is invalid show it
     if (!dbConnectionTest) {
         Logger.error("Database credentials are wrong or connoection failed!!")
-        Logger.error({...serverconfig.serverinfo.sql, password: "REDACTED"})
+        Logger.error({...serverconfig.serverinfo.sql, password: "*******"})
         return;
     }
 
@@ -517,13 +517,11 @@ export async function setupDbConnection() {
     // important for preventing a data mess
     await db.queryDatabase(`
         ALTER TABLE role_permissions
-            ADD CONSTRAINT uq_role_permission
-                UNIQUE (roleId, permission_name),
-        ADD CONSTRAINT fk_role_permissions_role
-            FOREIGN KEY (roleId) REFERENCES roles(id)
-            ON
-        DELETE
-        CASCADE
+            ADD UNIQUE INDEX IF NOT EXISTS uq_role_permission (roleId, permission_name),
+            ADD CONSTRAINT fk_role_permissions_role
+            FOREIGN KEY IF NOT EXISTS (roleId)
+            REFERENCES roles(id)
+            ON DELETE CASCADE
     `);
 
     // after the tables exist etc we will fire up our awesome new job(s)

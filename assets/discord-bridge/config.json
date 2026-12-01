@@ -1,0 +1,10 @@
+{
+  "title": "Discord Bridge",
+  "author": "Marlon",
+  "version": 1,
+  "enabled": true,
+  "settings": {
+    "token": "",
+    "channels": ""
+  }
+}

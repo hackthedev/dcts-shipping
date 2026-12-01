@@ -9,6 +9,7 @@ export class DiscordClient {
         this.onMessage = onMessage;
 
         this.socket = null;
+        this.lastSequence = null;
         this.gatewayUrl = null;
         this.stopped = false;
     }
@@ -62,6 +63,23 @@ export class DiscordClient {
         const socket = new WebSocket(`${base}/?v=${GATEWAY_VERSION}&encoding=json`);
         this.socket = socket;
 
+        socket.addEventListener("message", event => {
+            if (this.socket !== socket) return;
+
+            let packet;
+            try {
+                packet = JSON.parse(String(event.data));
+            } catch {
+                return;
+            }
+
+            this.handlePacket(packet);
+        });
+
     }
 
+    handlePacket(packet) {
+        if (packet?.s != null) this.lastSequence = packet.s;
+
+    }
 }

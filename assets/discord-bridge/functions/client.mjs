@@ -21,6 +21,13 @@ export class DiscordClient {
             signal: AbortSignal.timeout(15000)
         });
 
+        if (response.status === 429 && retry) {
+            const info = await response.json().catch(() => ({}));
+            const waitMs = Math.min(Math.ceil(Number(info?.retry_after ?? 1) * 1000), 10000);
+            await new Promise(resolve => setTimeout(resolve, waitMs));
+            return this.request(method, path, body, false);
+        }
+
         if (response.status === 204) return null;
 
         const data = await response.json().catch(() => null);

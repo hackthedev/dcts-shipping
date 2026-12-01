@@ -36,3 +36,8 @@ let settings = loadSettings();
 function getSettings() {
     return settings;
 }
+
+function getDiscordChannelId(dctsChannelId) {
+    const target = getSettings().channels[String(dctsChannelId)];
+    return target ? String(target) : null;
+}

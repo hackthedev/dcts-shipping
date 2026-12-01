@@ -183,6 +183,15 @@ export class DiscordClient {
             return;
         }
 
+        if (packet.op === 9) {
+            if (packet.d !== true) this.resetSession();
+            try {
+                this.socket?.close(4000);
+            } catch {
+            }
+            return;
+        }
+
         if (packet.op !== 0) return;
 
         if (packet.t === "READY") {

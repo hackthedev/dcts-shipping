@@ -125,5 +125,10 @@ export class DiscordClient {
             return;
         }
 
+        if (packet.op === 1) {
+            this.send(1, this.lastSequence);
+            return;
+        }
+
     }
 }

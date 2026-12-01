@@ -139,5 +139,8 @@ export class DiscordClient {
             return;
         }
 
+        if (packet.t === "MESSAGE_CREATE") {
+            Promise.resolve(this.onMessage?.(packet.d)).catch(error => Logger.error(error));
+        }
     }
 }

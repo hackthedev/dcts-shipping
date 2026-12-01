@@ -9,4 +9,20 @@ export class DiscordClient {
 
     }
 
+    async request(method, path, body = null, retry = true) {
+        const isWebhookCall = path.startsWith("/webhooks/") && path.split("/").length > 3;
+        const headers = {"Content-Type": "application/json"};
+        if (!isWebhookCall) headers["Authorization"] = `Bot ${this.token}`;
+
+        const response = await fetch(`${this.apiBase}${path}`, {
+            method,
+            headers,
+            body: body ? JSON.stringify(body) : undefined,
+            signal: AbortSignal.timeout(15000)
+        });
+
+        const data = await response.json().catch(() => null);
+        return data;
+    }
+
 }

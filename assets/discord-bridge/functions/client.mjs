@@ -93,6 +93,14 @@ export class DiscordClient {
         this.heartbeatAcked = true;
 
         this.heartbeatTimer = setInterval(() => {
+            if (!this.heartbeatAcked) {
+                try {
+                    this.socket?.close(4000);
+                } catch {
+                }
+                return;
+            }
+
             this.heartbeatAcked = false;
             this.send(1, this.lastSequence);
         }, interval);
@@ -109,6 +117,11 @@ export class DiscordClient {
                     intents: INTENT_GUILDS | INTENT_GUILD_MESSAGES | INTENT_MESSAGE_CONTENT,
                     properties: {os: process.platform, browser: "dcts", device: "dcts"}
                 });
+            return;
+        }
+
+        if (packet.op === 11) {
+            this.heartbeatAcked = true;
             return;
         }
 

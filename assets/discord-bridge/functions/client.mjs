@@ -78,6 +78,11 @@ export class DiscordClient {
 
     }
 
+    send(op, d) {
+        if (this.socket?.readyState !== WebSocket.OPEN) return;
+        this.socket.send(JSON.stringify({op, d}));
+    }
+
     handlePacket(packet) {
         if (packet?.s != null) this.lastSequence = packet.s;
 

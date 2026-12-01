@@ -13,9 +13,11 @@ export class DiscordClient {
 
         this.socket = null;
         this.heartbeatTimer = null;
+        this.reconnectTimer = null;
         this.lastSequence = null;
         this.gatewayUrl = null;
         this.heartbeatAcked = true;
+        this.reconnectAttempts = 0;
         this.stopped = false;
         this.user = null;
     }
@@ -93,6 +95,24 @@ export class DiscordClient {
             this.handlePacket(packet);
         });
 
+        socket.addEventListener("close", event => {
+            if (this.socket !== socket) return;
+            clearInterval(this.heartbeatTimer);
+
+            if (this.stopped) return;
+
+            this.scheduleReconnect();
+        });
+
+    }
+
+    scheduleReconnect() {
+        if (this.stopped) return;
+
+        clearTimeout(this.reconnectTimer);
+        const delay = Math.min(1000 * 2 ** this.reconnectAttempts, 30000);
+        this.reconnectAttempts++;
+        this.reconnectTimer = setTimeout(() => this.connect(), delay);
     }
 
     send(op, d) {
@@ -146,6 +166,7 @@ export class DiscordClient {
 
         if (packet.t === "READY") {
             this.user = packet.d.user;
+            this.reconnectAttempts = 0;
             Promise.resolve(this.onReady?.(packet.d)).catch(error => Logger.error(error));
             return;
         }

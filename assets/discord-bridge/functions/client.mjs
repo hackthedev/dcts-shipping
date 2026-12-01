@@ -4,6 +4,8 @@ const GATEWAY_VERSION = 10;
 const INTENT_GUILDS = 1 << 0;
 const INTENT_GUILD_MESSAGES = 1 << 9;
 const INTENT_MESSAGE_CONTENT = 1 << 15;
+const FATAL_CLOSE_CODES = [4004, 4010, 4011, 4012, 4013, 4014];
+
 export class DiscordClient {
     constructor({token, apiBase, onReady, onMessage}) {
         this.token = token;
@@ -102,6 +104,12 @@ export class DiscordClient {
             clearInterval(this.heartbeatTimer);
 
             if (this.stopped) return;
+
+            if (FATAL_CLOSE_CODES.includes(event.code)) {
+                this.stopped = true;
+                Logger.error(`Discord bridge stopped, gateway closed with code ${event.code}. Check the bot token and enable the Message Content intent.`);
+                return;
+            }
 
             if (event.code === 4007 || event.code === 4009) this.resetSession();
             this.scheduleReconnect();

@@ -1,5 +1,6 @@
 import Logger from "@hackthedev/terminal-logger";
 
+const GATEWAY_VERSION = 10;
 export class DiscordClient {
     constructor({token, apiBase, onReady, onMessage}) {
         this.token = token;
@@ -7,6 +8,9 @@ export class DiscordClient {
         this.onReady = onReady;
         this.onMessage = onMessage;
 
+        this.socket = null;
+        this.gatewayUrl = null;
+        this.stopped = false;
     }
 
     async request(method, path, body = null, retry = true) {
@@ -39,6 +43,15 @@ export class DiscordClient {
         }
 
         return data;
+    }
+
+    async start() {
+        this.stopped = false;
+        const gateway = await this.request("GET", "/gateway/bot");
+        if (!gateway?.url) throw new Error("Discord did not return a gateway url");
+
+        this.gatewayUrl = gateway.url;
+        this.connect();
     }
 
 }

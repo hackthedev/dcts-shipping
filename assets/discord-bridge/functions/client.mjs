@@ -22,6 +22,13 @@ export class DiscordClient {
         });
 
         const data = await response.json().catch(() => null);
+        if (!response.ok) {
+            const error = new Error(`Discord API ${method} ${path.split("?")[0].replace(/\/webhooks\/(\d+)\/[^/?]+/, "/webhooks/$1/…")} failed with ${response.status}`);
+            error.status = response.status;
+            error.data = data;
+            throw error;
+        }
+
         return data;
     }
 

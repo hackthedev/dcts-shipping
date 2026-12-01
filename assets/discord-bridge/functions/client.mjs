@@ -61,6 +61,17 @@ export class DiscordClient {
         this.connect();
     }
 
+    stop() {
+        this.stopped = true;
+        clearInterval(this.heartbeatTimer);
+        clearTimeout(this.reconnectTimer);
+        try {
+            this.socket?.close(1000);
+        } catch {
+        }
+        this.socket = null;
+    }
+
     connect() {
         if (this.stopped) return;
 

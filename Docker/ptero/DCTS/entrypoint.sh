@@ -6,6 +6,8 @@ cd /home/container
 REPO_URL="${GIT_REPO:-https://github.com/hackthedev/dcts-shipping.git}"
 REPO_BRANCH="${GIT_BRANCH:-main}"
 
+git config --global --add safe.directory /home/container 2>/dev/null || true
+
 if [ ! -d ".git" ]; then
   echo "Force cloning repo..."
   rm -rf /home/container/* /home/container/.[!.]* 2>/dev/null || true

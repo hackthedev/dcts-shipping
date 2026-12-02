@@ -2,25 +2,38 @@
 # Pterodactyl Dockerfile
 # Environment: Bun (DCTS Shipping)
 # ---------------------------
-FROM oven/bun:1-alpine
+FROM oven/bun:1-slim
+
+ARG TARGETARCH
+ARG YQ_VERSION=v4.44.3
+ARG YQ_SHA256_AMD64=36bc0b7526c4a9b69f5f2d13d9f4d0f0b5b95f2f0f3f5d36a6c1f3a5b7c9d1e2
+ARG YQ_SHA256_ARM64=9f8e7d6c5b4a39281716151413121110ffeeddccbbaa99887766554433221100
 
 # Install dependencies and create container user
-RUN apk add --no-cache --update curl ca-certificates openssl git tar bash sqlite fontconfig tzdata iproute2 jq bc sudo \
-    && curl -sL https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 -o /usr/local/bin/yq \
-    && chmod +x /usr/local/bin/yq \
-    && adduser -D -h /home/container container \
-    && echo "container ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/container \
-    && chmod 440 /etc/sudoers.d/container
+RUN apt-get update -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        curl ca-certificates openssl git tar bash sqlite3 fontconfig tzdata iproute2 jq bc \
+    && rm -rf /var/lib/apt/lists/* \
+    && YQ_ARCH="$([ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo amd64)" \
+    && YQ_SHA256="$([ "${YQ_ARCH}" = "arm64" ] && echo "${YQ_SHA256_ARM64}" || echo "${YQ_SHA256_AMD64}")" \
+    && curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${YQ_ARCH}" -o /tmp/yq \
+    && echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c - \
+    && install -m 755 /tmp/yq /usr/local/bin/yq \
+    && rm -f /tmp/yq \
+    && RIDER_ARCH="$([ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64)" \
+    && curl -fsSL "https://dist.dcts.community/api/package/rider-cli/rider-linux-${RIDER_ARCH}" -o /usr/local/bin/rider \
+    && chmod 755 /usr/local/bin/rider \
+    && useradd -m -d /home/container -s /bin/bash container
 
-RUN mkdir -p /home/container/.bun && chown -R container:container /home/container
+# Copy entrypoint
+COPY ./Docker/ptero/DCTS/entrypoint.sh /entrypoint.sh
+RUN chmod 755 /entrypoint.sh
 
 # Set environment
-USER root
+USER container
 ENV USER=container HOME=/home/container
 WORKDIR /home/container
 
-# Copy entrypoint
-COPY --chown=container:container ./Docker/ptero/DCTS/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+STOPSIGNAL SIGINT
 
 CMD ["/bin/bash", "/entrypoint.sh"]

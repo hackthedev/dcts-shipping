@@ -11,3 +11,5 @@ Syncs messages between DCTS channels and Discord channels in both directions.
    - `token`: the bot token
    - `channels`: linked channels as `dctsChannelId=discordChannelId`, separated by commas
 5. Restart the server.
+
+The token can also be set with the `DISCORD_BOT_TOKEN` environment variable.

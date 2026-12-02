@@ -10,6 +10,7 @@ import {saveChatMessage} from "../../../modules/functions/io.mjs";
 import {saveMemberToDB} from "../../../modules/functions/mysql/helper.mjs";
 import {DiscordClient} from "./client.mjs";
 
+const DISCORD_MESSAGE_LIMIT = 2000;
 const DISCORD_CDN = "https://cdn.discordapp.com";
 
 let client = null;
@@ -66,6 +67,19 @@ function decodeEntities(text) {
         .replace(/&quot;/g, '"')
         .replace(/&#0?39;/g, "'")
         .replace(/&amp;/g, "&");
+}
+
+export function htmlToDiscordText(html) {
+    let text = String(html ?? "");
+
+    text = text
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n")
+        .replace(/<[^>]+>/g, "");
+
+    text = decodeEntities(text).replace(/\n{3,}/g, "\n\n").trim();
+    if (text.length > DISCORD_MESSAGE_LIMIT) text = `${text.slice(0, DISCORD_MESSAGE_LIMIT - 1)}…`;
+    return text;
 }
 
 export function discordToHtml(message) {

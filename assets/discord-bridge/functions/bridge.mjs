@@ -223,6 +223,23 @@ export async function relayMessageToDiscord(message) {
         if (!content) return;
 
         const username = String(author.name || "DCTS User").replace(/discord|clyde/gi, "").trim().slice(0, 80) || "DCTS User";
+        const webhook = await getWebhook(discordChannelId);
+
+        if (webhook) {
+            try {
+                await client.request("POST", `/webhooks/${webhook.id}/${webhook.token}?wait=true`, {
+                    content,
+                    username,
+                    avatar_url: toAbsoluteUrl(author.icon) ?? undefined,
+                    allowed_mentions: {parse: []}
+                });
+                return;
+            } catch (error) {
+                if (error.status !== 404 && error.status !== 401 && error.status !== 403) throw error;
+                webhooks.delete(discordChannelId);
+            }
+        }
+
         const prefix = `**${username}**: `;
         await client.request("POST", `/channels/${discordChannelId}/messages`, {
             content: `${prefix}${content}`.slice(0, DISCORD_MESSAGE_LIMIT),

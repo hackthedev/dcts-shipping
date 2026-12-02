@@ -2,6 +2,8 @@ import Logger from "@hackthedev/terminal-logger";
 import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
+import {serverconfig} from "../../../modules/functions/init/config.mjs";
+import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
 import {DiscordClient} from "./client.mjs";
 
 let client = null;
@@ -48,6 +50,14 @@ function getDiscordChannelId(dctsChannelId) {
 function getDctsChannelId(discordChannelId) {
     const entry = Object.entries(getSettings().channels).find(([, target]) => String(target) === String(discordChannelId));
     return entry ? entry[0] : null;
+}
+
+export function discordToHtml(message) {
+    let content = String(message?.content ?? "");
+
+    const lines = content.split("\n").map(line => escapeHtml(line) ?? "");
+    const html = lines.filter((line, index) => line.length > 0 || index < lines.length - 1).join("<br>");
+    return html.trim().length > 0 ? `<p>${html}</p>` : "";
 }
 
 export async function initDiscordBridge() {

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import Logger from "@hackthedev/terminal-logger";
 import fs from "fs";
 import path from "path";
@@ -67,6 +68,11 @@ export function discordToHtml(message) {
 
     const html = lines.filter((line, index) => line.length > 0 || index < lines.length - 1).join("<br>");
     return html.trim().length > 0 ? `<p>${html}</p>` : "";
+}
+
+function getShadowMemberId(discordUserId) {
+    const digest = crypto.createHash("sha256").update(`discord:${discordUserId}`).digest("hex");
+    return (BigInt(`0x${digest.slice(0, 16)}`) % 900000000000n + 100000000000n).toString();
 }
 
 export async function initDiscordBridge() {

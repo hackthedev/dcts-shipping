@@ -2,6 +2,7 @@
 import { hasPermission } from "../functions/chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger";
 import { validateMemberId } from "../functions/main.mjs";
+import { getMemberHighestRole } from "../functions/chat/helper.mjs";
 import {saveConfig, serverconfig} from "../functions/init/config.mjs";
 
 export default (io) => (socket) => {
@@ -13,7 +14,21 @@ export default (io) => (socket) => {
 
             if (await hasPermission(member.id, "manageRoles")) {
                 try {
+                    if (!Array.isArray(member.sorted)) return response({ type: "error", msg: "Invalid role order" });
                     var sortedRoles = member.sorted.reverse();
+
+                    if (!await hasPermission(member.id, "administrator")) {
+                        let ownSortId = getMemberHighestRole(member.id).info.sortId;
+
+                        for (let i = 0; i < sortedRoles.length; i++) {
+                            let currentSortId = serverconfig.serverroles[sortedRoles[i]]?.info?.sortId;
+                            if (currentSortId === undefined) return response({ type: "error", msg: "Role not found" });
+
+                            if (currentSortId !== i && (currentSortId >= ownSortId || i >= ownSortId)) {
+                                return response({ type: "error", msg: "You cant move roles that are higher or equal then yours" });
+                            }
+                        }
+                    }
 
                     for (let i = 0; i < sortedRoles.length; i++) {
                         var roleId = sortedRoles[i];

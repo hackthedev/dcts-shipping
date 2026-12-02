@@ -17,6 +17,7 @@ import {auther, debugmode, flipDebug, ratelimit, setRatelimit} from "./init/gene
 import bcrypt from "bcrypt";
 import {getMemberAccountById} from "./member.mjs";
 import DCTS from "../../sdk/v1/backend/dcts_sdk.mjs";
+import crypto from "crypto";
 
 
 /*
@@ -71,6 +72,21 @@ export function emitBasedOnPermission(perms, event, payload) {
     }
 
     return sent;
+}
+
+export async function emitToChannelViewers(channelId, event, payload) {
+    const allowed = new Map();
+
+    for (const [, sock] of io.sockets.sockets) {
+        const memberId = sock.data?.memberId;
+        if (!memberId) continue;
+
+        if (!allowed.has(memberId)) {
+            allowed.set(memberId, await hasPermission(memberId, "viewChannel", channelId));
+        }
+
+        if (allowed.get(memberId) === true) sock.emit(event, payload);
+    }
 }
 
 export function sanitizeInput(input) {
@@ -383,8 +399,7 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     if (token !== null && id !== null) {
 
         // lets make sure the account data is correct
-        if (await validateMemberId(id, socket, true) === true
-            && serverconfig.servermembers[id].token === token) {
+        if (await validateMemberId(id, socket, token, true) === true) {
 
             // check if user is allowed to bypass based on roles
             if (await hasPermission(id, ["bypassSlots"])) canBypassWithRoles = true;
@@ -667,11 +682,9 @@ export function limitString(text, limit) {
 
 export function generateId(length) {
     let result = '1';
-    const characters = '0123456789';
-    const charactersLength = characters.length;
     let counter = 0;
     while (counter < length - 1) {
-        result += characters.charAt(Math.floor(Math.random() * charactersLength));
+        result += String(crypto.randomInt(0, 10));
         counter += 1;
     }
     return result;
@@ -699,9 +712,18 @@ export async function checkHttpAuth(req){
         // if session is true we can try and see if the person connected to the server while using a client/app.
         // this way the account becomes automatically linked, allowing for possibly bigger, individual limits.
         let isValid =  !! sessionResult?.valid === true
+
+        let sessionMember = null;
+        if(isValid && sessionResult?.publicKey){
+            let account = await getMemberAccountById(sessionResult.publicKey);
+            if(account?.id && serverconfig.servermembers[account.id]){
+                sessionMember = await getCastingMemberObject(serverconfig.servermembers[account.id]);
+            }
+        }
+
         return {
             valid: !!isValid,
-            member: !!isValid ? await getCastingMemberObject(serverconfig.servermembers[memberId]) : null
+            member: sessionMember
         };
     }
 
@@ -711,19 +733,39 @@ export async function checkHttpAuth(req){
     };
 }
 
-export async function validateMemberId(id, socket, token, bypass = false) {
-    id = String(id)
+export function safeTokenCompare(a, b) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    if (a.length === 0 || b.length === 0) return false;
 
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export async function validateMemberId(id, socket, token, bypass = false) {
     if (bypass === false && socket) {
         checkRateLimit(socket);
     }
 
-    if(!id){
+    if(id === undefined || id === null || id === ""){
         return false;
     }
 
+    id = String(id)
+
     if (socket && !powVerifiedUsers.includes(socket?.id)) {
         Logger.debug("Member is not part of powVerifiedUsers")
+        return false;
+    }
+
+    if (!Object.hasOwn(serverconfig.servermembers, id)) {
+        Logger.debug("Account doesnt exist")
+        return false;
+    }
+
+    if (!safeTokenCompare(token, serverconfig.servermembers[id]?.token)) {
+        Logger.debug("Token missing or doesnt match with account")
         return false;
     }
 
@@ -936,24 +978,26 @@ export async function autoAnonymizeMember(issuerMemberId = null, member){
     let shouldAnonymize = await isIdentifierBanned(member?.id);
 
     if(shouldAnonymize){
-        return await anonymizeMember(member, shouldAnonymize, hasPermission(issuerMemberId, "viewAnonymizedMessages") || issuerMemberId === "system");
+        return await anonymizeMember(member, shouldAnonymize, issuerMemberId === "system" || await hasPermission(issuerMemberId, "viewAnonymousMessages"));
     }
 
     return member;
 }
 
 export async function autoAnonymizeMessage(issuerMemberId, message){
+    const authorAlreadyMarkedBanned = message?.author?.isBanned === true;
+
     if(!message?.author?.id) message.author = getUnkownMember()
 
     let author = serverconfig.servermembers[message.author.id] || getUnkownMember()
     if(!author) throw new Error("Message author member object not found");
 
-    let isBanned = message?.author?.id ? await isIdentifierBanned(message.author?.id) : false;
+    let isBanned = authorAlreadyMarkedBanned || (message?.author?.id ? await isIdentifierBanned(message.author?.id) : false);
     message.author.isBanned = isBanned;
 
     let shouldAnonymize = (isBanned || message?.anon === true) || false
     if(shouldAnonymize){
-        return await anonymizeMessage(message, isBanned, hasPermission(issuerMemberId, "viewAnonymizedMessages"), issuerMemberId);
+        return await anonymizeMessage(message, isBanned, await hasPermission(issuerMemberId, "viewAnonymousMessages"), issuerMemberId);
     }
     else{
         return message;

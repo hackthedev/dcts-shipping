@@ -130,17 +130,22 @@ export async function getLocalPlugins() {
 async function handlePluginEndpointAuth(req, res, next) {
     let authInfo = await checkHttpAuth(req);
 
-    if (authInfo?.isValid === false) {
-        return res.status(403).json({error: "You need to be authorized for this"});
+    if (authInfo?.valid !== true) {
+        res.status(403).json({error: "You need to be authorized for this"});
+        return false;
     }
 
     if (!authInfo?.member?.id) {
-        return res.status(403).json({error: "You need to be authorized for this"});
+        res.status(403).json({error: "You need to be authorized for this"});
+        return false;
     }
 
     if (!await hasPermission(authInfo?.member.id, "managePluins")) {
-        return res.status(403).json({error: "You need to be authorized for this"});
+        res.status(403).json({error: "You need to be authorized for this"});
+        return false;
     }
+
+    return true;
 }
 
 export async function initPluginSystem() {
@@ -288,16 +293,32 @@ async function initPluginRoutes(){
 }
 
 export async function handlePluginList(req, res, next){
-    await handlePluginEndpointAuth(req, res, next);
-    if (res.headersSent) return;
+    if (await handlePluginEndpointAuth(req, res, next) !== true) return;
 
     let plugins = await getLocalPlugins();
     return res.status(200).json({ error: null, plugins});
 }
 
+export function isSafePluginName(pluginName) {
+    if (typeof pluginName !== "string") return false;
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$/.test(pluginName)) return false;
+    if (pluginName.includes("..")) return false;
+
+    const resolved = path.resolve(pluginBasePath, pluginName);
+    return path.dirname(resolved) === path.resolve(pluginBasePath);
+}
+
+function isInsideDirectory(baseDir, target) {
+    const base = path.resolve(baseDir) + path.sep;
+    return path.resolve(target).startsWith(base);
+}
+
 export async function handlePluginAction(req, res, next){
-    await handlePluginEndpointAuth(req, res, next);
-    if (res.headersSent) return;
+    if (await handlePluginEndpointAuth(req, res, next) !== true) return;
+
+    if (!isSafePluginName(req?.params?.plugin)) {
+        return res.status(403).json({error: "Invalid plugin identifier"});
+    }
 
     const action = req?.params?.action ?? null;
 
@@ -346,7 +367,7 @@ async function uninstallPlugin(req, res, next){
 
     // check if the plugin dir exists and if so delete it
     let pluginDirLocation = path.join(pluginBasePath, pluginName);
-    if(pluginDirLocation.indexOf("..") !== -1) res.status(403).json({error: `Malicious uninstall request by '${pluginName}'`});
+    if(!isSafePluginName(pluginName)) return res.status(403).json({error: `Malicious uninstall request by '${pluginName}'`});
 
     if(fs.existsSync(pluginDirLocation)){
         fs.rmSync(pluginDirLocation, {
@@ -363,7 +384,7 @@ async function installPlugin(req, res){
     if (!pluginName) return res.status(403).json({error: "missing plugin identifier"});
 
     // fuck you
-    if(pluginName.indexOf("..") !== -1) res.status(403).json({error: "Malicious request"});
+    if(!isSafePluginName(pluginName)) return res.status(403).json({error: "Malicious request"});
 
     // lookup plugin info
     let pluginDetails = await getPackageDetails(pluginName);
@@ -391,7 +412,7 @@ async function installPlugin(req, res){
         let fileDownloadUrl = `${getPackageUrl(pluginDetails.package.name)}/${file}`
         let localFilePath = path.join(pluginDirLocation, file)
 
-        if(localFilePath.indexOf("..") !== -1) {
+        if(typeof file !== "string" || !isInsideDirectory(pluginDirLocation, localFilePath)) {
             Logger.error(`Found malicious path from plugin ${pluginName}! Skipping file download`);
             continue;
         }

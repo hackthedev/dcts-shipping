@@ -7,6 +7,8 @@ import {getMessageObjectById} from "../../sockets/resolveMessage.mjs";
 import {autoAnonymizeMessage} from "../main.mjs";
 import {serverconfig} from "../init/config.mjs";
 import {cleanMemberData} from "../member.mjs";
+import {assertSafeUrl, safeAgent} from "../network.mjs";
+import nodeFetch from "node-fetch";
 
 
 export async function exportDatabaseFromPool(pool, outFile) {
@@ -371,7 +373,28 @@ export async function getStringSizeInMegabytes(str) {
 // Same as in chat.js
 export async function checkMediaTypeAsync(url) {
     try {
-        const response = await fetch(url, {method: 'HEAD'});
+        let response = null;
+        let currentUrl = url;
+
+        for (let hop = 0; hop < 4; hop++) {
+            const parsed = await assertSafeUrl(currentUrl);
+            response = await nodeFetch(parsed.toString(), {
+                method: 'HEAD',
+                redirect: 'manual',
+                agent: safeAgent(parsed),
+                signal: AbortSignal.timeout(7000)
+            });
+
+            const location = response.headers.get('location');
+            if (response.status >= 300 && response.status < 400 && location) {
+                currentUrl = new URL(location, parsed).toString();
+                response = null;
+                continue;
+            }
+            break;
+        }
+
+        if (!response) throw new Error('Too many redirects');
 
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);

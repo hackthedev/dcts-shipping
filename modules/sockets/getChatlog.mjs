@@ -18,12 +18,12 @@ export default (io) => (socket) => {
                 if(!member?.token) return response({type: "error", error: "No member token provided"});
 
                 let channel = resolveChannelById(member?.channelId);
-                if (await hasPermission(member.id, ["viewChannel", "viewChannelHistory"], member.channelId)) {
+                if (await hasPermission(member.id, ["viewChannel", "viewChannelHistory"], member.channelId, "all")) {
 
                     // filter messages
                     let messages
                     await Clock.start("Chatlog Message Fetching", async () => {
-                        messages = await getSavedChatMessage(member.channelId, member.index);
+                        messages = await getSavedChatMessage(member.channelId, member.index, member.id);
                     });
 
                     await Clock.start("Chatlog Message Anon", async () => {

@@ -35,6 +35,7 @@ import xssFilters from "xss-filters";
 // Special thanks to Kannustin <3
 // Main functions for chat
 import {
+    checkHttpAuth,
     checkRateLimit,
     checkVersionUpdate,
     generateId,
@@ -308,6 +309,14 @@ export async function initDCTSServer() {
                     // optional, must return a boolean.
                     // in this example, users that arent signed in cant upload.
                     // you could extend this for checking if a user is banned etc..
+
+                    let type = req.headers["x-upload-type"] ?? "upload";
+                    if (type === "emoji") {
+                        let authInfo = await checkHttpAuth(req);
+                        if (authInfo?.valid !== true || !authInfo?.member?.id) return false;
+                        return await hasPermission(authInfo.member.id, "manageEmojis");
+                    }
+
                     return true;
                 },
 

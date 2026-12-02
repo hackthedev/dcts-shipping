@@ -58,6 +58,16 @@ function getDctsChannelId(discordChannelId) {
     return entry ? entry[0] : null;
 }
 
+function decodeEntities(text) {
+    return text
+        .replace(/&nbsp;/g, " ")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#0?39;/g, "'")
+        .replace(/&amp;/g, "&");
+}
+
 export function discordToHtml(message) {
     let content = String(message?.content ?? "");
 

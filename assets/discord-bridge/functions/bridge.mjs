@@ -189,6 +189,31 @@ async function ensureShadowMember(user) {
     return member;
 }
 
+export async function relayMessageToDiscord(message) {
+    try {
+        if (!client || client.stopped) return;
+        if (message?.type || message?.editedMsgId != null) return;
+
+        const discordChannelId = getDiscordChannelId(message?.channel);
+        if (!discordChannelId) return;
+
+        const author = serverconfig.servermembers[message?.author?.id];
+        if (!author || author.type === "discord") return;
+
+        const content = htmlToDiscordText(message.message);
+        if (!content) return;
+
+        const username = String(author.name || "DCTS User").replace(/discord|clyde/gi, "").trim().slice(0, 80) || "DCTS User";
+        const prefix = `**${username}**: `;
+        await client.request("POST", `/channels/${discordChannelId}/messages`, {
+            content: `${prefix}${content}`.slice(0, DISCORD_MESSAGE_LIMIT),
+            allowed_mentions: {parse: []}
+        });
+    } catch (error) {
+        Logger.warn(`Discord bridge: could not relay message to Discord (${error.message})`);
+    }
+}
+
 async function relayMessageToDcts(discordMessage) {
     if (!discordMessage?.author?.id || !discordMessage?.channel_id) return;
     if (discordMessage.author.id === client.user?.id) return;

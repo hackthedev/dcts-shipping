@@ -94,6 +94,11 @@ export function htmlToDiscordText(html) {
         .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
         .replace(/<u\b[^>]*>([\s\S]*?)<\/u>/gi, "__$1__")
         .replace(/<(s|strike|del)\b[^>]*>([\s\S]*?)<\/\1>/gi, "~~$2~~")
+        .replace(/<a\b[^>]*href=(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi, (match, quote, href, label) => {
+            const url = toAbsoluteUrl(decodeEntities(href)) ?? decodeEntities(href);
+            const plainLabel = label.replace(/<[^>]+>/g, "").trim();
+            return !plainLabel || plainLabel === href ? url : `${plainLabel} (${url})`;
+        })
         .replace(/<br\s*\/?>/gi, "\n")
         .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n")
         .replace(/<li\b[^>]*>/gi, "- ")

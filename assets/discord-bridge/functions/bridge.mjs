@@ -7,6 +7,8 @@ import {serverconfig} from "../../../modules/functions/init/config.mjs";
 import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
 import {DiscordClient} from "./client.mjs";
 
+const DISCORD_CDN = "https://cdn.discordapp.com";
+
 let client = null;
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
 function parseChannels(value) {
@@ -73,6 +75,17 @@ export function discordToHtml(message) {
 function getShadowMemberId(discordUserId) {
     const digest = crypto.createHash("sha256").update(`discord:${discordUserId}`).digest("hex");
     return (BigInt(`0x${digest.slice(0, 16)}`) % 900000000000n + 100000000000n).toString();
+}
+
+function getDiscordAvatar(user) {
+    if (user?.avatar) return `${DISCORD_CDN}/avatars/${user.id}/${user.avatar}.png?size=128`;
+
+    let index = 0;
+    try {
+        index = Number((BigInt(user.id) >> 22n) % 6n);
+    } catch {
+    }
+    return `${DISCORD_CDN}/embed/avatars/${index}.png`;
 }
 
 export async function initDiscordBridge() {

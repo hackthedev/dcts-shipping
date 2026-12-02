@@ -55,7 +55,16 @@ function getDctsChannelId(discordChannelId) {
 export function discordToHtml(message) {
     let content = String(message?.content ?? "");
 
+    for (const user of message?.mentions ?? []) {
+        const name = user?.global_name || user?.username;
+        if (name) content = content.replaceAll(`<@${user.id}>`, `@${name}`).replaceAll(`<@!${user.id}>`, `@${name}`);
+    }
+
     const lines = content.split("\n").map(line => escapeHtml(line) ?? "");
+    for (const attachment of message?.attachments ?? []) {
+        if (/^https:\/\//i.test(attachment?.url ?? "")) lines.push(escapeHtml(attachment.url));
+    }
+
     const html = lines.filter((line, index) => line.length > 0 || index < lines.length - 1).join("<br>");
     return html.trim().length > 0 ? `<p>${html}</p>` : "";
 }

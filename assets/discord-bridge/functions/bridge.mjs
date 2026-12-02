@@ -64,6 +64,11 @@ export async function initDiscordBridge() {
         return;
     }
 
+    if (typeof WebSocket === "undefined") {
+        Logger.warn("Discord bridge needs a runtime with a global WebSocket (Bun or Node 22+)");
+        return;
+    }
+
     client = new DiscordClient({
         token: settings.token,
         apiBase: settings.apiBase,

@@ -5,6 +5,7 @@ import path from "path";
 import {fileURLToPath} from "url";
 import {serverconfig} from "../../../modules/functions/init/config.mjs";
 import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
+import {saveMemberToDB} from "../../../modules/functions/mysql/helper.mjs";
 import {DiscordClient} from "./client.mjs";
 
 const DISCORD_CDN = "https://cdn.discordapp.com";
@@ -86,6 +87,43 @@ function getDiscordAvatar(user) {
     } catch {
     }
     return `${DISCORD_CDN}/embed/avatars/${index}.png`;
+}
+
+async function ensureShadowMember(user) {
+    const id = getShadowMemberId(user.id);
+    const name = String(user?.global_name || user?.username || "Discord User").replace(/[<>&"']/g, "").trim().slice(0, 20) || "Discord User";
+    const icon = getDiscordAvatar(user);
+    const existing = serverconfig.servermembers[id];
+
+    if (existing && existing.name === name && existing.icon === icon) return existing;
+
+    const member = existing ?? {
+        id,
+        token: generateId(48),
+        onboarding: 1,
+        loginName: null,
+        password: null,
+        joined: Date.now(),
+        type: "discord"
+    };
+
+    member.name = name;
+    member.icon = icon;
+    member.lastOnline = Date.now();
+
+    serverconfig.servermembers[id] = member;
+    await saveMemberToDB(id, {
+        id: member.id,
+        token: member.token,
+        onboarding: 1,
+        name: member.name,
+        icon: member.icon,
+        joined: member.joined,
+        lastOnline: member.lastOnline,
+        type: "discord"
+    });
+
+    return member;
 }
 
 export async function initDiscordBridge() {

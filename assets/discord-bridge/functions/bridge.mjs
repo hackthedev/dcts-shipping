@@ -69,6 +69,21 @@ function decodeEntities(text) {
         .replace(/&amp;/g, "&");
 }
 
+function getPublicBase() {
+    const host = serverconfig?.serverinfo?.app?.url?.dcts;
+    if (!host || host === "chat.example.com") return null;
+    return (host.includes("://") ? host : `https://${host}`).replace(/\/+$/, "");
+}
+
+function toAbsoluteUrl(url) {
+    if (typeof url !== "string" || url.length === 0) return null;
+    if (/^https?:\/\//i.test(url)) return url;
+
+    const base = getPublicBase();
+    if (!base || !url.startsWith("/")) return null;
+    return `${base}${url}`;
+}
+
 export function htmlToDiscordText(html) {
     let text = String(html ?? "");
 

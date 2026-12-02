@@ -15,6 +15,8 @@ const DISCORD_CDN = "https://cdn.discordapp.com";
 
 let client = null;
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
+const HOOK_NAME = "__dctsDiscordBridgeRelay";
+
 function parseChannels(value) {
     if (value && typeof value === "object") return value;
 
@@ -251,6 +253,20 @@ async function relayMessageToDcts(discordMessage) {
     await emitToChannelViewers(channel, "messageCreate", message);
 }
 
+function hookOutgoingMessages() {
+    if (globalThis[HOOK_NAME]) {
+        globalThis[HOOK_NAME].relay = relayMessageToDiscord;
+        return;
+    }
+
+    globalThis[HOOK_NAME] = {original: emitToChannelViewers, relay: relayMessageToDiscord};
+    updateFunction_Main("emitToChannelViewers", `async function emitToChannelViewers(channelId, event, payload) {
+        const hook = globalThis.${HOOK_NAME};
+        await hook.original(channelId, event, payload);
+        if (event === "messageCreate") hook.relay(payload);
+    }`);
+}
+
 export async function initDiscordBridge() {
     settings = loadSettings();
     if (!settings.enabled) return;
@@ -264,6 +280,8 @@ export async function initDiscordBridge() {
         Logger.warn("Discord bridge is enabled but no channels are linked (plugin setting channels)");
         return;
     }
+
+    hookOutgoingMessages();
 
     if (typeof WebSocket === "undefined") {
         Logger.warn("Discord bridge needs a runtime with a global WebSocket (Bun or Node 22+)");

@@ -54,6 +54,16 @@ export async function initDiscordBridge() {
     settings = loadSettings();
     if (!settings.enabled) return;
 
+    if (!settings.token) {
+        Logger.warn("Discord bridge is enabled but no bot token is set (plugin setting token or DISCORD_BOT_TOKEN)");
+        return;
+    }
+
+    if (Object.keys(settings.channels).length === 0) {
+        Logger.warn("Discord bridge is enabled but no channels are linked (plugin setting channels)");
+        return;
+    }
+
     client = new DiscordClient({
         token: settings.token,
         apiBase: settings.apiBase,

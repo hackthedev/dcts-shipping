@@ -1,9 +1,13 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
 import Logger from "@hackthedev/terminal-logger";
 
 const LINKS_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "links.json");
+const CODE_LIFETIME = 10 * 60 * 1000;
+const codes = new Map();
+
 let links = loadLinks();
 
 function loadLinks() {
@@ -21,4 +25,15 @@ function saveLinks() {
     } catch (error) {
         Logger.warn(`Discord bridge: could not save links.json (${error.message})`);
     }
+}
+
+export function createLinkCode(memberId) {
+    const now = Date.now();
+    for (const [code, entry] of codes) {
+        if (entry.memberId === String(memberId) || entry.expires < now) codes.delete(code);
+    }
+
+    const code = crypto.randomBytes(5).toString("hex").toUpperCase();
+    codes.set(code, {memberId: String(memberId), expires: now + CODE_LIFETIME});
+    return {code, expires: now + CODE_LIFETIME};
 }

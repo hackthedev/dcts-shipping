@@ -99,6 +99,7 @@ export function htmlToDiscordText(html) {
             const plainLabel = label.replace(/<[^>]+>/g, "").trim();
             return !plainLabel || plainLabel === href ? url : `${plainLabel} (${url})`;
         })
+        .replace(/<(img|video|audio|source)\b[^>]*src=(["'])(.*?)\2[^>]*>/gi, (match, tag, quote, src) => ` ${toAbsoluteUrl(decodeEntities(src)) ?? ""} `)
         .replace(/<br\s*\/?>/gi, "\n")
         .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n")
         .replace(/<li\b[^>]*>/gi, "- ")

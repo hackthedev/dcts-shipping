@@ -434,22 +434,23 @@ export default (io) => (socket) => {
                     // if the user successfully authenticated let them know it all worked
                     if(socket.keyAuthSolution === member.keySolution){
                         Logger.debug("Solution is valid")
-                        let serverMemberObj = (await DCTS.Members.load(member?.publicKey)).toJSON()
-                        if(!serverMemberObj){
+                        let serverMemberObj = await DCTS.Members.load(member?.publicKey);
+
+                        if(!serverMemberObj.data.id){
                             Logger.debug("Account didnt exist yet, creating it now")
                             await createKeyAuthedMember(member)
-                            serverMemberObj = (await DCTS.Members.load(member?.publicKey)).toJSON()
-                            await successfulAuthResponse(serverMemberObj);
+                            serverMemberObj = await DCTS.Members.load(member?.publicKey)
+                            await successfulAuthResponse(serverMemberObj.toJSON());
                             return { keepExecution: false };
                         }
 
                         // if still false make it true
-                        if(serverMemberObj?.onboarding !== true){
+                        if(serverMemberObj.data.onboarding !== true){
                             serverMemberObj.setOnboarding(true);
                             await serverMemberObj.save();
                         }
 
-                        await successfulAuthResponse(serverMemberObj)
+                        await successfulAuthResponse(serverMemberObj.toJSON())
 
                         return {
                             keepExecution: false,

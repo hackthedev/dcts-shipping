@@ -87,6 +87,11 @@ function toAbsoluteUrl(url) {
 export function htmlToDiscordText(html) {
     let text = String(html ?? "");
 
+    text = text.replace(/&lt;@(\d+)&gt;/g, (match, id) => {
+        const name = serverconfig?.servermembers?.[id]?.name;
+        return name ? `@${name}` : match;
+    });
+
     text = text
         .replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (match, code) => `\n\`\`\`\n${code.replace(/<[^>]+>/g, "")}\n\`\`\`\n`)
         .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")

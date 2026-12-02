@@ -95,6 +95,10 @@ async function ensureShadowMember(user) {
     const icon = getDiscordAvatar(user);
     const existing = serverconfig.servermembers[id];
 
+    if (existing && existing.type !== "discord") {
+        throw new Error(`Member id ${id} is already used by a regular account`);
+    }
+
     if (existing && existing.name === name && existing.icon === icon) return existing;
 
     const member = existing ?? {

@@ -69,6 +69,7 @@ export async function initDiscordBridge() {
         return;
     }
 
+    client?.stop();
     client = new DiscordClient({
         token: settings.token,
         apiBase: settings.apiBase,

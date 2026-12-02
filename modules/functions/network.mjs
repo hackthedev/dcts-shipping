@@ -12,17 +12,17 @@ export function isBlockedIp(ip) {
     ip = stripBrackets(ip);
 
     if (net.isIP(ip) === 4) {
-        const p = ip.split(".").map(Number);
-        if (p[0] === 10) return true;
-        if (p[0] === 127) return true;
-        if (p[0] === 0) return true;
-        if (p[0] === 169 && p[1] === 254) return true;
-        if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
-        if (p[0] === 192 && p[1] === 168) return true;
-        if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;
-        if (p[0] === 192 && p[1] === 0 && p[2] === 0) return true;
-        if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return true;
-        if (p[0] >= 224) return true;
+        const octets = ip.split(".").map(Number);
+        if (octets[0] === 10) return true;
+        if (octets[0] === 127) return true;
+        if (octets[0] === 0) return true;
+        if (octets[0] === 169 && octets[1] === 254) return true;
+        if (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) return true;
+        if (octets[0] === 192 && octets[1] === 168) return true;
+        if (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127) return true;
+        if (octets[0] === 192 && octets[1] === 0 && octets[2] === 0) return true;
+        if (octets[0] === 198 && (octets[1] === 18 || octets[1] === 19)) return true;
+        if (octets[0] >= 224) return true;
         return false;
     }
 

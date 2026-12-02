@@ -73,6 +73,10 @@ export function htmlToDiscordText(html) {
     let text = String(html ?? "");
 
     text = text
+        .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+        .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+        .replace(/<u\b[^>]*>([\s\S]*?)<\/u>/gi, "__$1__")
+        .replace(/<(s|strike|del)\b[^>]*>([\s\S]*?)<\/\1>/gi, "~~$2~~")
         .replace(/<br\s*\/?>/gi, "\n")
         .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n")
         .replace(/<[^>]+>/g, "");

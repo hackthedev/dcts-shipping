@@ -735,7 +735,7 @@ export async function validateMemberId(id, socket, token, bypass = false) {
         return false;
     }
 
-    if (!Object.prototype.hasOwnProperty.call(serverconfig.servermembers, id)) {
+    if (!Object.hasOwn(serverconfig.servermembers, id)) {
         Logger.debug("Account doesnt exist")
         return false;
     }

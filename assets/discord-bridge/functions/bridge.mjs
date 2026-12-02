@@ -10,10 +10,12 @@ import {saveChatMessage} from "../../../modules/functions/io.mjs";
 import {saveMemberToDB} from "../../../modules/functions/mysql/helper.mjs";
 import {DiscordClient} from "./client.mjs";
 
+const WEBHOOK_NAME = "DCTS Bridge";
 const DISCORD_MESSAGE_LIMIT = 2000;
 const DISCORD_CDN = "https://cdn.discordapp.com";
 
 let client = null;
+const webhooks = new Map();
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
 const HOOK_NAME = "__dctsDiscordBridgeRelay";
 
@@ -191,6 +193,21 @@ async function ensureShadowMember(user) {
     return member;
 }
 
+async function getWebhook(discordChannelId) {
+    if (webhooks.has(discordChannelId)) return webhooks.get(discordChannelId);
+    try {
+        const existing = await client.request("GET", `/channels/${discordChannelId}/webhooks`);
+        let webhook = (existing ?? []).find(hook => hook?.token && hook?.user?.id === client.user?.id);
+        if (!webhook) webhook = await client.request("POST", `/channels/${discordChannelId}/webhooks`, {name: WEBHOOK_NAME});
+        if (!webhook?.id || !webhook?.token) throw new Error("Discord returned a webhook without token");
+
+        webhooks.set(discordChannelId, {id: String(webhook.id), token: webhook.token});
+        return webhooks.get(discordChannelId);
+    } catch (error) {
+        return null;
+    }
+}
+
 export async function relayMessageToDiscord(message) {
     try {
         if (!client || client.stopped) return;
@@ -289,6 +306,7 @@ export async function initDiscordBridge() {
     }
 
     client?.stop();
+    webhooks.clear();
     client = new DiscordClient({
         token: settings.token,
         apiBase: settings.apiBase,

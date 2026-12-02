@@ -16,6 +16,7 @@ const DISCORD_CDN = "https://cdn.discordapp.com";
 
 let client = null;
 const webhooks = new Map();
+const failedWebhookChannels = new Set();
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
 const HOOK_NAME = "__dctsDiscordBridgeRelay";
 
@@ -195,6 +196,8 @@ async function ensureShadowMember(user) {
 
 async function getWebhook(discordChannelId) {
     if (webhooks.has(discordChannelId)) return webhooks.get(discordChannelId);
+    if (failedWebhookChannels.has(discordChannelId)) return null;
+
     try {
         const existing = await client.request("GET", `/channels/${discordChannelId}/webhooks`);
         let webhook = (existing ?? []).find(hook => hook?.token && hook?.user?.id === client.user?.id);
@@ -204,6 +207,8 @@ async function getWebhook(discordChannelId) {
         webhooks.set(discordChannelId, {id: String(webhook.id), token: webhook.token});
         return webhooks.get(discordChannelId);
     } catch (error) {
+        failedWebhookChannels.add(discordChannelId);
+        Logger.warn(`Discord bridge: no webhook for channel ${discordChannelId} (${error.message}). Falling back to bot messages, grant "Manage Webhooks" to show names and avatars.`);
         return null;
     }
 }
@@ -324,6 +329,8 @@ export async function initDiscordBridge() {
 
     client?.stop();
     webhooks.clear();
+    failedWebhookChannels.clear();
+
     client = new DiscordClient({
         token: settings.token,
         apiBase: settings.apiBase,

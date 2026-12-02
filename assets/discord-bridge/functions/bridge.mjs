@@ -259,6 +259,9 @@ async function relayMessageToDcts(discordMessage) {
     if (!discordMessage?.author?.id || !discordMessage?.channel_id) return;
     if (discordMessage.author.id === client.user?.id) return;
 
+    if (discordMessage.webhook_id && [...webhooks.values()].some(hook => hook.id === String(discordMessage.webhook_id))) return;
+    if (discordMessage.webhook_id && discordMessage.application_id && discordMessage.application_id === client.user?.id) return;
+
     const channel = getDctsChannelId(discordMessage.channel_id);
     if (!channel) return;
 

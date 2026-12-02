@@ -57,6 +57,7 @@ export async function initDiscordBridge() {
     client = new DiscordClient({
         token: settings.token,
         apiBase: settings.apiBase,
+        onReady: ready => Logger.success(`Discord bridge connected as ${ready?.user?.username}, ${Object.keys(settings.channels).length} channel(s) linked`),
     });
 
     try {

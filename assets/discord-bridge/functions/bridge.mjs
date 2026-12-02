@@ -141,6 +141,8 @@ async function relayMessageToDcts(discordMessage) {
 
     const group = resolveGroupByChannelId(channel);
     const category = resolveCategoryByChannelId(channel);
+    if (serverconfig?.groups?.[group]?.channels?.categories?.[category]?.channel?.[channel] == null) return;
+
     const html = sanitizeInput(discordToHtml(discordMessage)).substring(0, 8000);
     if (!html || html.trim().length === 0) return;
 

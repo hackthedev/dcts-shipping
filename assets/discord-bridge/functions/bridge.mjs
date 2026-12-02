@@ -5,6 +5,8 @@ import path from "path";
 import {fileURLToPath} from "url";
 import {serverconfig} from "../../../modules/functions/init/config.mjs";
 import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
+import {resolveCategoryByChannelId, resolveGroupByChannelId} from "../../../modules/functions/chat/main.mjs";
+import {saveChatMessage} from "../../../modules/functions/io.mjs";
 import {saveMemberToDB} from "../../../modules/functions/mysql/helper.mjs";
 import {DiscordClient} from "./client.mjs";
 
@@ -130,6 +132,41 @@ async function ensureShadowMember(user) {
     return member;
 }
 
+async function relayMessageToDcts(discordMessage) {
+    if (!discordMessage?.author?.id || !discordMessage?.channel_id) return;
+    if (discordMessage.author.id === client.user?.id) return;
+
+    const channel = getDctsChannelId(discordMessage.channel_id);
+    if (!channel) return;
+
+    const group = resolveGroupByChannelId(channel);
+    const category = resolveCategoryByChannelId(channel);
+    const html = sanitizeInput(discordToHtml(discordMessage)).substring(0, 8000);
+    if (!html || html.trim().length === 0) return;
+
+    const member = await ensureShadowMember(discordMessage.author);
+
+    let message = {
+        author: {id: member.id},
+        message: html,
+        group,
+        category,
+        channel,
+        room: `${channel}`,
+        editedMsgId: null,
+        replyMsgId: null,
+        timestamp: Date.now(),
+        messageId: generateId(12),
+        reply: {messageId: null}
+    };
+
+    message = await getCastingMemberObject(message);
+    message.author = await getCastingMemberObject(member);
+
+    await saveChatMessage(message);
+    await emitToChannelViewers(channel, "messageCreate", message);
+}
+
 export async function initDiscordBridge() {
     settings = loadSettings();
     if (!settings.enabled) return;
@@ -154,6 +191,7 @@ export async function initDiscordBridge() {
         token: settings.token,
         apiBase: settings.apiBase,
         onReady: ready => Logger.success(`Discord bridge connected as ${ready?.user?.username}, ${Object.keys(settings.channels).length} channel(s) linked`),
+        onMessage: message => relayMessageToDcts(message)
     });
 
     try {

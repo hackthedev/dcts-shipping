@@ -235,7 +235,9 @@ export async function relayMessageToDiscord(message) {
         const content = htmlToDiscordText(message.message);
         if (!content) return;
 
-        const username = String(author.name || "DCTS User").replace(/discord|clyde/gi, "").trim().slice(0, 80) || "DCTS User";
+        const linked = getLinkedProfile(author.id);
+        const username = String(linked?.username || author.name || "DCTS User").replace(/discord|clyde/gi, "").trim().slice(0, 80) || "DCTS User";
+        const avatar = linked?.avatar ?? toAbsoluteUrl(author.icon) ?? undefined;
         const webhook = await getWebhook(discordChannelId);
 
         if (webhook) {
@@ -243,7 +245,7 @@ export async function relayMessageToDiscord(message) {
                 await client.request("POST", `/webhooks/${webhook.id}/${webhook.token}?wait=true`, {
                     content,
                     username,
-                    avatar_url: toAbsoluteUrl(author.icon) ?? undefined,
+                    avatar_url: avatar,
                     allowed_mentions: {parse: []}
                 });
                 return;

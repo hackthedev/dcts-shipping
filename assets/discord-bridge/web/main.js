@@ -13,4 +13,15 @@
         }
     }
 
+    async function onClick(button) {
+        const result = await request("code");
+        if (result?.error) return notify("Discord Bridge", result.error);
+
+        notify("Discord Bridge", `Send "${result.command}" to the bridge bot on Discord within 10 minutes.`, 60000);
+    }
+
+    const button = document.createElement("button");
+    button.id = "discord-bridge-link";
+    button.addEventListener("click", () => onClick(button));
+    document.body.appendChild(button);
 })();

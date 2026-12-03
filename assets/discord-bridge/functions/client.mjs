@@ -3,6 +3,7 @@ import Logger from "@hackthedev/terminal-logger";
 const GATEWAY_VERSION = 10;
 const INTENT_GUILDS = 1 << 0;
 const INTENT_GUILD_MESSAGES = 1 << 9;
+const INTENT_DIRECT_MESSAGES = 1 << 12;
 const INTENT_MESSAGE_CONTENT = 1 << 15;
 const FATAL_CLOSE_CODES = [4004, 4010, 4011, 4012, 4013, 4014];
 
@@ -168,7 +169,7 @@ export class DiscordClient {
             } else {
                 this.send(2, {
                     token: this.token,
-                    intents: INTENT_GUILDS | INTENT_GUILD_MESSAGES | INTENT_MESSAGE_CONTENT,
+                    intents: INTENT_GUILDS | INTENT_GUILD_MESSAGES | INTENT_DIRECT_MESSAGES | INTENT_MESSAGE_CONTENT,
                     properties: {os: process.platform, browser: "dcts", device: "dcts"}
                 });
             }

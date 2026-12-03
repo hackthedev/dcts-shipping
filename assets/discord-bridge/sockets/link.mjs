@@ -14,5 +14,7 @@ export default (io, socket) => {
             return response({error: null, code, expires, command: `!link ${code}`});
         }
 
+        const profile = getLinkedProfile(member.id);
+        response({error: null, linked: profile !== null, username: profile?.username ?? null});
     });
 };

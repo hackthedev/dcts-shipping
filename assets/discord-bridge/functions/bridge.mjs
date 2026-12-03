@@ -6,6 +6,8 @@ import {fileURLToPath} from "url";
 import {serverconfig} from "../../../modules/functions/init/config.mjs";
 import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
 import {resolveCategoryByChannelId, resolveGroupByChannelId} from "../../../modules/functions/chat/main.mjs";
+import {isMemberMuted} from "../../../modules/functions/mute-system/helpers.mjs";
+import {isIdentifierBanned} from "../../../modules/functions/ban-system/helpers.mjs";
 import {getLinkedMemberId, getLinkedProfile, redeemLinkCode, unlinkMember, updateLinkedProfile} from "./links.mjs";
 import {saveChatMessage} from "../../../modules/functions/io.mjs";
 import {saveMemberToDB} from "../../../modules/functions/mysql/helper.mjs";
@@ -284,6 +286,8 @@ async function getLinkedMember(discordMessage, channel) {
 
     updateLinkedProfile(discordMessage.author, getDiscordAvatar(discordMessage.author));
 
+    if (await isIdentifierBanned(memberId)) return false;
+    if ((await isMemberMuted(memberId))?.timestamp) return false;
     return member;
 }
 

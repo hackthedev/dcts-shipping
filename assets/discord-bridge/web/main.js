@@ -43,6 +43,7 @@
     button.id = "discord-bridge-link";
     button.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:50;padding:6px 10px;border:none;border-radius:6px;background:#5865f2;color:#fff;font-size:12px;cursor:pointer;opacity:.85;";
     button.addEventListener("click", () => onClick(button));
+    button.addEventListener("mouseenter", () => refresh(button));
     document.body.appendChild(button);
     refresh(button);
 })();

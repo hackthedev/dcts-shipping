@@ -272,6 +272,19 @@ async function handleLinkCommand(discordMessage, code) {
     }
 }
 
+async function getLinkedMember(discordMessage, channel) {
+    const memberId = getLinkedMemberId(discordMessage.author.id);
+    if (!memberId) return null;
+
+    const member = serverconfig.servermembers[memberId];
+    if (!member) {
+        unlinkMember(memberId);
+        return null;
+    }
+
+    return member;
+}
+
 async function relayMessageToDcts(discordMessage) {
     if (!discordMessage?.author?.id || !discordMessage?.channel_id) return;
     if (discordMessage.author.id === client.user?.id) return;
@@ -293,7 +306,10 @@ async function relayMessageToDcts(discordMessage) {
     const html = sanitizeInput(discordToHtml(discordMessage)).substring(0, 8000);
     if (!html || html.trim().length === 0) return;
 
-    const member = await ensureShadowMember(discordMessage.author);
+    const linkedMember = await getLinkedMember(discordMessage, channel);
+    if (linkedMember === false) return;
+
+    const member = linkedMember ?? await ensureShadowMember(discordMessage.author);
 
     let message = {
         author: {id: member.id},

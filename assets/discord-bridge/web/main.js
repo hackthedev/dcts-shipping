@@ -31,6 +31,11 @@
         const result = await request("code");
         if (result?.error) return notify("Discord Bridge", result.error);
 
+        try {
+            await navigator.clipboard.writeText(result.command);
+        } catch {
+        }
+
         notify("Discord Bridge", `Send "${result.command}" to the bridge bot on Discord within 10 minutes.`, 60000);
     }
 

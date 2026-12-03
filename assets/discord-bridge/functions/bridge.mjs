@@ -6,6 +6,7 @@ import {fileURLToPath} from "url";
 import {serverconfig} from "../../../modules/functions/init/config.mjs";
 import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
 import {resolveCategoryByChannelId, resolveGroupByChannelId} from "../../../modules/functions/chat/main.mjs";
+import {getLinkedMemberId, getLinkedProfile, redeemLinkCode, unlinkMember, updateLinkedProfile} from "./links.mjs";
 import {saveChatMessage} from "../../../modules/functions/io.mjs";
 import {saveMemberToDB} from "../../../modules/functions/mysql/helper.mjs";
 import {DiscordClient} from "./client.mjs";
@@ -17,6 +18,8 @@ const DISCORD_CDN = "https://cdn.discordapp.com";
 let client = null;
 const webhooks = new Map();
 const failedWebhookChannels = new Set();
+const LINK_COMMAND = /^!link\s+([a-f0-9]{10})$/i;
+
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
 const HOOK_NAME = "__dctsDiscordBridgeRelay";
 
@@ -255,10 +258,28 @@ export async function relayMessageToDiscord(message) {
     }
 }
 
+async function handleLinkCommand(discordMessage, code) {
+    const memberId = redeemLinkCode(code, discordMessage.author, getDiscordAvatar(discordMessage.author));
+    const name = serverconfig.servermembers[memberId]?.name;
+    const content = memberId && name
+        ? `Your Discord account is now linked to the DCTS account "${name}".`
+        : "This link code is invalid or expired.";
+
+    try {
+        await client.request("POST", `/channels/${discordMessage.channel_id}/messages`, {content, allowed_mentions: {parse: []}});
+    } catch (error) {
+        Logger.warn(`Discord bridge: could not answer link command (${error.message})`);
+    }
+}
+
 async function relayMessageToDcts(discordMessage) {
     if (!discordMessage?.author?.id || !discordMessage?.channel_id) return;
     if (discordMessage.author.id === client.user?.id) return;
 
+    const linkCode = !discordMessage.webhook_id && !discordMessage.author.bot
+        ? String(discordMessage.content ?? "").trim().match(LINK_COMMAND)
+        : null;
+    if (linkCode) return handleLinkCommand(discordMessage, linkCode[1]);
     if (discordMessage.webhook_id && [...webhooks.values()].some(hook => hook.id === String(discordMessage.webhook_id))) return;
     if (discordMessage.webhook_id && discordMessage.application_id && discordMessage.application_id === client.user?.id) return;
 

@@ -45,6 +45,18 @@ export function createLinkCode(memberId) {
     return {code, expires: now + CODE_LIFETIME};
 }
 
+export function redeemLinkCode(code, user, avatar) {
+    const key = String(code ?? "").toUpperCase();
+    const entry = codes.get(key);
+    codes.delete(key);
+    if (!entry || entry.expires < Date.now() || !user?.id) return null;
+
+    unlinkMember(entry.memberId, false);
+    links[String(user.id)] = {memberId: entry.memberId, ...toProfile(user, avatar)};
+    saveLinks();
+    return entry.memberId;
+}
+
 export function unlinkMember(memberId, save = true) {
     let removed = false;
     for (const [discordUserId, link] of Object.entries(links)) {

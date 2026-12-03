@@ -14,6 +14,10 @@ export default (io, socket) => {
             return response({error: null, code, expires, command: `!link ${code}`});
         }
 
+        if (member?.action === "unlink") {
+            return response({error: null, unlinked: unlinkMember(member.id)});
+        }
+
         const profile = getLinkedProfile(member.id);
         response({error: null, linked: profile !== null, username: profile?.username ?? null});
     });

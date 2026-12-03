@@ -66,6 +66,17 @@ export function getLinkedProfile(memberId) {
     return entry ? {discordUserId: entry[0], username: entry[1].username, avatar: entry[1].avatar} : null;
 }
 
+export function updateLinkedProfile(user, avatar) {
+    const link = links[String(user?.id)];
+    if (!link) return;
+
+    const profile = toProfile(user, avatar);
+    if (link.username === profile.username && link.avatar === profile.avatar) return;
+
+    Object.assign(link, profile);
+    saveLinks();
+}
+
 export function unlinkMember(memberId, save = true) {
     let removed = false;
     for (const [discordUserId, link] of Object.entries(links)) {

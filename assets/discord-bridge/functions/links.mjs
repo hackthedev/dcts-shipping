@@ -44,3 +44,15 @@ export function createLinkCode(memberId) {
     codes.set(code, {memberId: String(memberId), expires: now + CODE_LIFETIME});
     return {code, expires: now + CODE_LIFETIME};
 }
+
+export function unlinkMember(memberId, save = true) {
+    let removed = false;
+    for (const [discordUserId, link] of Object.entries(links)) {
+        if (link.memberId !== String(memberId)) continue;
+        delete links[discordUserId];
+        removed = true;
+    }
+
+    if (removed && save) saveLinks();
+    return removed;
+}

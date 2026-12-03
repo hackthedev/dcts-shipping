@@ -12,17 +12,12 @@ export default (io) => (socket) => {
     socket.on("getServerMembers", async function (member, response) {
         if (await validateMemberId(member?.id, socket, member?.token) === true
         ) {
-            if (await hasPermission(member.id, "manageMembers")) {
-                response(serverconfig.servermembers);
+            let members = copyObject(serverconfig.servermembers);
+            for(let memberId of Object.keys(members)){
+                members[memberId] = await getCastingMemberObject(members[memberId])
             }
-            else {
-                let members = copyObject(serverconfig.servermembers);
-                for(let memberId of Object.keys(members)){
-                    members[memberId] = await getCastingMemberObject(members[memberId])
-                }
 
-                response(members);
-            }
+            response(members);
         }
         else {
             Logger.warn("ID or Token was invalid while requesting server information");

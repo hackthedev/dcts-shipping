@@ -15,6 +15,7 @@ import {getBan} from "../ban-system/helpers.mjs";
 import {saveConfig, serverconfig} from "../init/config.mjs";
 import {signer} from "../init/general.mjs";
 import {getMemberAccountById} from "../member.mjs";
+import {resolveClientIp} from "../network.mjs";
 
 export async function getMemberLastOnline(memberId) {
     if (!memberId || !serverconfig.servermembers[memberId]) {
@@ -67,8 +68,9 @@ export async function hasPermission(userId, permissions, channelOrGroupId = null
     const permsToCheck = Array.isArray(permissions) ? permissions : [permissions];
 
     if (permsToCheck.length > 1) {
-        if (mode === "all") return permsToCheck.every(async p => await hasPermission(userId, p, channelOrGroupId));
-        return permsToCheck.some(async p => await hasPermission(userId, p, channelOrGroupId));
+        const results = await Promise.all(permsToCheck.map(p => hasPermission(userId, p, channelOrGroupId)));
+        if (mode === "all") return results.every(result => result === true);
+        return results.some(result => result === true);
     }
 
     const perm = permsToCheck[0];
@@ -683,9 +685,7 @@ export async function getChannelTree(member) {
 }
 
 export function getSocketIp(socket){
-    return socket?.handshake?.headers["x-forwarded-for"]?.split(",")[0].trim()
-        || socket?.handshake?.headers["x-real-ip"]
-        || socket?.handshake?.address;
+    return resolveClientIp(socket?.handshake?.address, socket?.handshake?.headers);
 }
 
 export function findInJson(obj, keyToFind, valueToFind, returnPath = false) {

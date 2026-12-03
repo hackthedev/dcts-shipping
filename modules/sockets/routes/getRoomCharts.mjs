@@ -13,6 +13,8 @@ export default (io) => (socket) => {
         if (await validateMemberId(member?.id, socket, member?.token) === true) {
 
             if(!member?.room) return response({ error: "No room argument passed." })
+            if(!/^[a-zA-Z0-9_-]{1,100}$/.test(String(member.room))) return response({ error: "Invalid room argument." })
+            member.room = String(member.room);
 
             if (await hasPermission(member.id, "manageRateSettings")) {
                 response({ error: null, paths: await renderRoomCharts(member.room) });

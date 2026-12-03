@@ -511,6 +511,18 @@ async function findExactDmRoom(participants) {
     return null;
 }
 
+export async function isDmRoomParticipant(roomId, memberId) {
+    if (typeof roomId !== "string" || roomId.length !== 12) return false;
+    if (!memberId) return false;
+
+    let rows = await queryDatabase(
+        `SELECT id FROM dm_room_participants WHERE roomId = ? AND memberId = ?`,
+        [roomId, String(memberId)]
+    );
+
+    return rows?.length > 0;
+}
+
 export async function getDmRoomParticipantIds(roomId) {
     if (!roomId || roomId.length !== 12) throw new Error("invalid roomId");
 
@@ -552,6 +564,11 @@ export default (io) => (socket) => {
         }
 
         if (member?.roomId === undefined) return response({ error: "roomId missing" });
+
+        if (!await isDmRoomParticipant(member.roomId, member.id)) {
+            return response?.({ error: 'unauthorized' });
+        }
+
         if (!socket.rooms.has(member.roomId)) {
             socket.join(member.roomId);
         }
@@ -628,6 +645,28 @@ export default (io) => (socket) => {
         if (!payload?.data) return response({ error: "Missing data object" });
         if (typeof payload?.data !== "object") return response({ error: "Message is not an object" });
         if (!payload?.data?.author?.id) return response({ error: "Message doesnt contain author information" });
+
+        payload.data.author = { id: member.id };
+
+        if (!await isDmRoomParticipant(payload.data.roomId, member.id)) {
+            return response({ error: "unauthorized" });
+        }
+
+        if (payload?.messageEditId !== undefined && payload?.messageEditId !== null) {
+            if (typeof payload.messageEditId !== "string" || payload.messageEditId.length !== 12) {
+                return response({ error: "Invalid messageEditId format" });
+            }
+
+            let originalRows = await queryDatabase(
+                `SELECT authorId, roomId FROM dms WHERE messageId = ?`,
+                [payload.messageEditId]
+            );
+
+            if (!originalRows?.length) return response({ error: "Message not found" });
+            if (String(originalRows[0].authorId) !== String(member.id) || String(originalRows[0].roomId) !== String(payload.data.roomId)) {
+                return response({ error: "unauthorized" });
+            }
+        }
 
         let saved = await saveRoomDmMessage(payload);
         let hasError = saved ? null : "Error while sending DM";

@@ -13,6 +13,7 @@ import {saveChatMessage} from "../functions/io.mjs";
 import Logger from "../functions/logger.mjs";
 import {
     checkRateLimit,
+    emitToChannelViewers,
     generateId,
     getCastingMemberObject,
     hashPassword,
@@ -213,16 +214,6 @@ export default (io) => (socket) => {
         let inviteResult = handleInviteCode(member, socket, response);
         if (!inviteResult) return;
 
-        // Check if member is in default role
-        if (serverconfig.serverroles["0"].members.includes(member.id) === false) {
-            serverconfig.serverroles["0"].members.push(member.id);
-            saveConfig(serverconfig);
-        }
-
-        // deprecated, left for legacy!!
-        // if you remove this in a PR and it breaks shit imma rip yo balls off
-        usersocket[member.id] = socket.id;
-
         // if new member
         if (
             !serverconfig.servermembers[member?.id] ||
@@ -264,7 +255,6 @@ export default (io) => (socket) => {
             // setup member
             const now = new Date().getTime();
 
-            console.log(member)
             let newMember = new DCTS.Members.Builder()
                 .setId(member.id)
                 .setToken(generateId(48))
@@ -283,6 +273,9 @@ export default (io) => (socket) => {
 
             await newMember.setPassword(member.password);
             await newMember.save();
+
+            ensureDefaultRole(member.id);
+            usersocket[member.id] = socket.id;
 
             sendSystemWelcomeMessage(member);
 
@@ -306,7 +299,8 @@ export default (io) => (socket) => {
             await saveChatMessage(castingMember);
 
             io.emit("updateMemberList");
-            io.emit("messageCreate", castingMember);
+            socket.data.memberId = member.id;
+            await emitToChannelViewers(castingMember.channel, "messageCreate", castingMember);
 
             // this join call is absolutely important so we can always emit
             // data to ourselves based on the member id. very helpful!
@@ -341,6 +335,7 @@ export default (io) => (socket) => {
 
         async function successfulAuthResponse(member){
             // login was successful
+            ensureDefaultRole(member.id);
             socket.join(member.id);
 
             Logger.debug(`Member id is ${member.id}`);
@@ -360,6 +355,14 @@ export default (io) => (socket) => {
             });
 
             io.emit("updateMemberList");
+        }
+
+        function ensureDefaultRole(memberId){
+            // Check if member is in default role
+            if (serverconfig.serverroles["0"].members.includes(memberId) === false) {
+                serverconfig.serverroles["0"].members.push(memberId);
+                saveConfig(serverconfig);
+            }
         }
 
         function sendSystemWelcomeMessage(member){
@@ -434,22 +437,23 @@ export default (io) => (socket) => {
                     // if the user successfully authenticated let them know it all worked
                     if(socket.keyAuthSolution === member.keySolution){
                         Logger.debug("Solution is valid")
-                        let serverMemberObj = (await DCTS.Members.load(member?.publicKey)).toJSON()
-                        if(!serverMemberObj){
+                        let serverMemberObj = await DCTS.Members.load(member?.publicKey);
+
+                        if(!serverMemberObj.data.id){
                             Logger.debug("Account didnt exist yet, creating it now")
                             await createKeyAuthedMember(member)
-                            serverMemberObj = (await DCTS.Members.load(member?.publicKey)).toJSON()
-                            await successfulAuthResponse(serverMemberObj);
+                            serverMemberObj = await DCTS.Members.load(member?.publicKey)
+                            await successfulAuthResponse(serverMemberObj.toJSON());
                             return { keepExecution: false };
                         }
 
                         // if still false make it true
-                        if(serverMemberObj?.onboarding !== true){
+                        if(serverMemberObj.data.onboarding !== true){
                             serverMemberObj.setOnboarding(true);
                             await serverMemberObj.save();
                         }
 
-                        await successfulAuthResponse(serverMemberObj)
+                        await successfulAuthResponse(serverMemberObj.toJSON())
 
                         return {
                             keepExecution: false,

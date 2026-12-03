@@ -20,6 +20,7 @@ const DISCORD_CDN = "https://cdn.discordapp.com";
 let client = null;
 const webhooks = new Map();
 const failedWebhookChannels = new Set();
+const relayedFromDiscord = new Set();
 const LINK_COMMAND = /^!link\s+([a-f0-9]{10})$/i;
 
 const CONFIG_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "config.json");
@@ -226,6 +227,8 @@ export async function relayMessageToDiscord(message) {
         const discordChannelId = getDiscordChannelId(message?.channel);
         if (!discordChannelId) return;
 
+        if (relayedFromDiscord.has(message?.messageId)) return;
+
         const author = serverconfig.servermembers[message?.author?.id];
         if (!author || author.type === "discord") return;
 
@@ -335,8 +338,10 @@ async function relayMessageToDcts(discordMessage) {
     message = await getCastingMemberObject(message);
     message.author = await getCastingMemberObject(member);
 
+    relayedFromDiscord.add(message.messageId);
     await saveChatMessage(message);
     await emitToChannelViewers(channel, "messageCreate", message);
+    relayedFromDiscord.delete(message.messageId);
 }
 
 function hookOutgoingMessages() {

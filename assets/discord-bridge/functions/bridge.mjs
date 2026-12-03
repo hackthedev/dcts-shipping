@@ -282,6 +282,8 @@ async function getLinkedMember(discordMessage, channel) {
         return null;
     }
 
+    updateLinkedProfile(discordMessage.author, getDiscordAvatar(discordMessage.author));
+
     return member;
 }
 

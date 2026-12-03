@@ -27,9 +27,14 @@ function livekitKeys() {
 }
 
 async function signWebhook(body, { key, secret } = livekitKeys()) {
-    const token = new AccessToken(key, secret);
-    token.sha256 = crypto.createHash("sha256").update(body).digest("base64");
-    return await token.toJwt();
+    const warning = spyOn(console, "error").mockImplementation(() => {});
+    try {
+        const token = new AccessToken(key, secret);
+        token.sha256 = crypto.createHash("sha256").update(body).digest("base64");
+        return await token.toJwt();
+    } finally {
+        warning.mockRestore();
+    }
 }
 
 async function cleanupCache() {

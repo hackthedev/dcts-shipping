@@ -21,6 +21,13 @@
     }
 
     async function onClick(button) {
+        if (button.dataset.linked === "1") {
+            if (!confirm("Unlink your Discord account?")) return;
+            await request("unlink");
+            notify("Discord Bridge", "Your Discord account was unlinked.");
+            return refresh(button);
+        }
+
         const result = await request("code");
         if (result?.error) return notify("Discord Bridge", result.error);
 

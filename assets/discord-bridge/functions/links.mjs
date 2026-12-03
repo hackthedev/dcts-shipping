@@ -27,6 +27,13 @@ function saveLinks() {
     }
 }
 
+function toProfile(user, avatar) {
+    return {
+        username: String(user?.global_name || user?.username || "Discord User").slice(0, 80),
+        avatar
+    };
+}
+
 export function createLinkCode(memberId) {
     const now = Date.now();
     for (const [code, entry] of codes) {

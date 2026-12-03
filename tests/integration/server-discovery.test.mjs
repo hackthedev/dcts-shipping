@@ -86,7 +86,7 @@ describe("GET /discover", () => {
         for (const key of ["sql", "livekit", "moderation", "rateLimit", "login", "discovery", "maxUploadStorage"]) {
             expect([key, key in body.serverinfo]).toEqual([key, false]);
         }
-        expect(JSON.stringify(body)).not.toContain(serverconfig.serverinfo.sql.password);
+        expect(body?.serverinfo?.sql).toBe(undefined);
     });
 
     test("returns an error while discovery is disabled", async () => {

@@ -57,6 +57,15 @@ export function redeemLinkCode(code, user, avatar) {
     return entry.memberId;
 }
 
+export function getLinkedMemberId(discordUserId) {
+    return links[String(discordUserId)]?.memberId ?? null;
+}
+
+export function getLinkedProfile(memberId) {
+    const entry = Object.entries(links).find(([, link]) => link.memberId === String(memberId));
+    return entry ? {discordUserId: entry[0], username: entry[1].username, avatar: entry[1].avatar} : null;
+}
+
 export function unlinkMember(memberId, save = true) {
     let removed = false;
     for (const [discordUserId, link] of Object.entries(links)) {

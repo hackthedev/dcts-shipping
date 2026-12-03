@@ -13,6 +13,13 @@
         }
     }
 
+    async function refresh(button) {
+        const status = await request("status");
+        button.dataset.linked = status?.linked === true ? "1" : "0";
+        button.textContent = status?.linked ? `Discord: ${status.username}` : "Link Discord";
+        button.title = status?.linked ? "Click to unlink your Discord account" : "Link your Discord account";
+    }
+
     async function onClick(button) {
         const result = await request("code");
         if (result?.error) return notify("Discord Bridge", result.error);
@@ -25,4 +32,5 @@
     button.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:50;padding:6px 10px;border:none;border-radius:6px;background:#5865f2;color:#fff;font-size:12px;cursor:pointer;opacity:.85;";
     button.addEventListener("click", () => onClick(button));
     document.body.appendChild(button);
+    refresh(button);
 })();

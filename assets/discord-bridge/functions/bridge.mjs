@@ -5,7 +5,7 @@ import path from "path";
 import {fileURLToPath} from "url";
 import {serverconfig} from "../../../modules/functions/init/config.mjs";
 import {emitToChannelViewers, escapeHtml, generateId, getCastingMemberObject, sanitizeInput, updateFunction_Main} from "../../../modules/functions/main.mjs";
-import {resolveCategoryByChannelId, resolveGroupByChannelId} from "../../../modules/functions/chat/main.mjs";
+import {hasPermission, resolveCategoryByChannelId, resolveGroupByChannelId} from "../../../modules/functions/chat/main.mjs";
 import {isMemberMuted} from "../../../modules/functions/mute-system/helpers.mjs";
 import {isIdentifierBanned} from "../../../modules/functions/ban-system/helpers.mjs";
 import {getLinkedMemberId, getLinkedProfile, redeemLinkCode, unlinkMember, updateLinkedProfile} from "./links.mjs";
@@ -288,6 +288,7 @@ async function getLinkedMember(discordMessage, channel) {
 
     if (await isIdentifierBanned(memberId)) return false;
     if ((await isMemberMuted(memberId))?.timestamp) return false;
+    if (!await hasPermission(memberId, ["sendMessages", "viewChannel"], channel, "all")) return false;
     return member;
 }
 

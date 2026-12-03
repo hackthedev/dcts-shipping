@@ -1081,7 +1081,7 @@ export async function getCastingMemberObject(member) {
         "rowId"
     ]; // Keys to always delete
 
-    if(!serverconfig.serverinfo.system.members.allowCountryCode) keysToDelete.push("country_code");
+    if(!serverconfig.serverinfo.showMemberCountryCodes) keysToDelete.push("country_code");
 
     keysToDelete.forEach(key => {
         if (key in member) {

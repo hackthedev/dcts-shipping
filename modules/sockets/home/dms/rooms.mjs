@@ -707,8 +707,8 @@ export default (io) => (socket) => {
         if (member?.participants === undefined) return response({ error: "participants array missing" })
         if (!Array.isArray(member.participants)) return response({ error: "participants must be an array" })
 
-        if (member?.participants?.length > 10) {
-            return response({ error: `You can only add up to ${serverconfig.serverinfo.dms.maxParticipants} participants}` })
+        if (member?.participants?.length > serverconfig.serverinfo.maxDmParticipants) {
+            return response({ error: `You can only add up to ${serverconfig.serverinfo.maxDmParticipants} participants}` })
         }
 
         try {

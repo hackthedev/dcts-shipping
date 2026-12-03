@@ -7,7 +7,7 @@
         "@hackthedev/dsync-ipsec": "1.0.12",
         "@hackthedev/dsync-ratelimit": "1.0.2",
         "@hackthedev/dsync-sign": "1.0.15",
-        "@hackthedev/dsync-sql": "1.0.10",
+        "@hackthedev/dsync-sql": "1.0.1.5",
         "@hackthedev/frontend-libs": "1.1.9",
         "@hackthedev/json-tools": "1.0.9",
         "@hackthedev/arraytools": "1.0.2",

@@ -138,6 +138,8 @@ export async function initWebserver(onStarted = null){
 export async function installWebLibs(){
     try{
         let libDir = path.join(path.resolve(), "public", "js", "libs");
+        if(!fs.existsSync(libDir)) fs.mkdirSync(libDir);
+
         const results = await FrontendLibs.installMultiple([
             { package: '@hackthedev/file-manager@1.0.0', path: libDir },
             { package: '@hackthedev/element-loader@latest', path: libDir },

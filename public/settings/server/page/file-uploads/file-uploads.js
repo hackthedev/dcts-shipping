@@ -43,7 +43,7 @@ function initFileUploads(){
         cfAccountId = response.cfAccountId;
         cfAccountToken = response.cfAccountToken;
         cfHash = response.cfHash;
-        localUploadLimit = response.maxUploadStorage;
+        localUploadLimit = response.maxUploadStorageMb;
 
         setting_useLocalFs = document.getElementById("saveToLocalFileSystem");
         setting_localFsLimit = document.getElementById("localUploadLimit");

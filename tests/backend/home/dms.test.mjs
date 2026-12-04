@@ -13,6 +13,8 @@ mock.module("../../../modules/functions/mysql/mysql.mjs", () => ({
     queryDatabase: mock(async (query, args) => {
         const q = query.toLowerCase();
 
+        if (q.includes("information_schema.tables")) return [{ TABLE_NAME: args?.[0] }];
+
         // return for queries :p
         if (q.includes("insert into") || q.includes("update ") || q.includes("delete from")) {
             return { affectedRows: 1 };

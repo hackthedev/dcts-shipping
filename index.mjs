@@ -288,7 +288,7 @@ export async function initDCTSServer() {
                             }
                         }
 
-                        return serverconfig.serverinfo.messenger.defaultFileUploadLimit ?? 0; // setting when
+                        return serverconfig.serverinfo.messengerDefaultFileUploadLimitMb ?? 0; // setting when
                     }
 
                     return 0;
@@ -297,7 +297,7 @@ export async function initDCTSServer() {
                 getMaxFolderSizeMB: async (req) => {
                     // the max. folder size of the uploadPath folder. uploads will
                     // fail once reached.
-                    return serverconfig.serverinfo.maxUploadStorage || 1024; // 1 GB
+                    return serverconfig.serverinfo.maxUploadStorageMb || 1024; // 1 GB
                 },
 
                 getAllowedMimes: async (req) => {

@@ -500,6 +500,9 @@ function focusElementInput(element) {
 }
 
 function toggleEditor(value) {
+    let emojiTriggerIconElement = document.querySelector("#message-actions-image");
+    console.log(emojiTriggerIconElement)
+    if(emojiTriggerIconElement) emojiTriggerIconElement.style.visibility = value === true ? "visible" : "hidden";
     messageInputBox.parentNode.parentNode.style.visibility = value === true ? "visible" : "hidden";
 }
 

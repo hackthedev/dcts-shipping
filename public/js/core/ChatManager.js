@@ -1115,7 +1115,11 @@ class ChatManager {
 
     static proxyUrl(url) {
         url = decodeURIComponent(url)
-        if (!url) return null;
+
+        // its important to return "" and not null,
+        // because otherwise the client will try to fetch the image "null"
+        if(this.normalizeVar(url) == null) return "";
+
         if (url.startsWith(window.location.origin)) return url;
         if (url.startsWith(window.location.origin)) return encodeURIComponent(url);
         if (url.startsWith("data:")) return (url);

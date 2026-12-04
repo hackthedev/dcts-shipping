@@ -98,7 +98,6 @@ export let loginAttempts = [];
 export let useridFromSocket = [];
 
 export let typingMembers = [];
-
 export let ipsec;
 
 await initConfig();

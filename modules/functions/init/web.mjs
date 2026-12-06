@@ -8,6 +8,7 @@ import Logger from "@hackthedev/terminal-logger";
 import FrontendLibs from "@hackthedev/frontend-libs";
 import CaddySdk from "@hackthedev/caddy-sdk";
 import {execSync} from "node:child_process";
+import fs from "fs";
 
 export let starter = null;
 export let app = null;

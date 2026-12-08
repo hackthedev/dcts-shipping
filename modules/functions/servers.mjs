@@ -476,7 +476,7 @@ export async function getServerSettings(serverId = getActiveServerId()) {
     return result;
 }
 
-export async function getServerSetting(serverId, setting, fallback = undefined) {
+export async function getServerSettingForServer(serverId, setting, fallback = undefined) {
     const id = normalizeServerId(serverId);
     const settingPath = serverSettingPath(setting);
     if (!settingPath) throw new Error(`Invalid server setting: ${setting}`);
@@ -529,11 +529,15 @@ export async function getServerSetting(serverId, setting, fallback = undefined) 
     return fromDatabaseValue(rows[0][column], valueType);
 }
 
-export async function getActiveServerSetting(setting, fallback = undefined) {
-    return await getServerSetting(getActiveServerId(), setting, fallback);
+export async function getServerSetting(setting, fallback = undefined) {
+    return await getServerSettingForServer(getActiveServerId(), setting, fallback);
 }
 
-export async function setServerSetting(serverId, setting, value) {
+export async function getActiveServerSetting(setting, fallback = undefined) {
+    return await getServerSetting(setting, fallback);
+}
+
+export async function setServerSettingForServer(serverId, setting, value) {
     const id = normalizeServerId(serverId);
     const settingPath = serverSettingPath(setting);
     if (!settingPath || (!SERVER_COLUMNS.has(settingPath) && !SETTING_ID_PATTERN.test(settingPath))) {
@@ -568,10 +572,18 @@ export async function setServerSetting(serverId, setting, value) {
     return await getServerSettings(id);
 }
 
+export async function setServerSetting(setting, value) {
+    return await setServerSettingForServer(getActiveServerId(), setting, value);
+}
+
+export async function setActiveServerSetting(setting, value) {
+    return await setServerSetting(setting, value);
+}
+
 export async function setServerSettings(serverId, settings = {}) {
     let result = await getServerSettings(serverId);
     for (const [setting, value] of Object.entries(settings)) {
-        result = await setServerSetting(serverId, setting, value);
+        result = await setServerSettingForServer(serverId, setting, value);
     }
     return result;
 }

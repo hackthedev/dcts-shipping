@@ -208,6 +208,14 @@ function toDatabaseValue(value, type) {
     return value;
 }
 
+function fromDatabaseValue(value, type) {
+    if (value === null || value === undefined) return value;
+    if (type === "json") return parseJson(value, null);
+    if (type === "boolean") return value === true || value === 1 || value === "1";
+    if (type === "number") return Number(value);
+    return value;
+}
+
 async function createSettingRows(serverId) {
     for (const type of Object.keys(SETTING_TABLES)) {
         await queryDatabase(
@@ -452,6 +460,9 @@ export async function getServerSettings(serverId = getActiveServerId()) {
                 },
                 record_history: row.record_history,
             };
+        } else if (type === "discovery") {
+            result.discovery = row;
+            result.moderation.discovery = row;
         } else {
             result.moderation[type] = row;
         }
@@ -463,6 +474,63 @@ export async function getServerSettings(serverId = getActiveServerId()) {
     );
 
     return result;
+}
+
+export async function getServerSetting(serverId, setting, fallback = undefined) {
+    const id = normalizeServerId(serverId);
+    const settingPath = serverSettingPath(setting);
+    if (!settingPath) throw new Error(`Invalid server setting: ${setting}`);
+
+    if (settingPath === "id") return id;
+
+    const serverColumn = SERVER_COLUMN_ALIASES[settingPath] ?? settingPath;
+    if (SERVER_COLUMNS.has(serverColumn)) {
+        const server = await getServer(id);
+        if (!server || server[serverColumn] === undefined) return fallback;
+
+        const valueType = JSON_SERVER_COLUMNS.has(serverColumn)
+            ? "json"
+            : BOOLEAN_SERVER_COLUMNS.has(serverColumn)
+                ? "boolean"
+                : "text";
+        return fromDatabaseValue(server[serverColumn], valueType);
+    }
+
+    if (settingPath === "registration.accessCodes") {
+        const rows = await queryDatabase(
+            `SELECT code, expires, max_uses, createdBy
+             FROM server_registration_codes
+             WHERE serverId = ?`,
+            [id],
+        );
+        return Object.fromEntries(rows.map(row => [
+            row.code,
+            {
+                expires: Number(row.expires),
+                maxUses: Number(row.max_uses),
+                createdBy: row.createdBy ?? null,
+            },
+        ]));
+    }
+
+    const nested = NESTED_SETTING_COLUMNS[settingPath];
+    if (!nested) throw new Error(`Unknown server setting: ${setting}`);
+
+    const [type, column, valueType] = nested;
+    const table = SETTING_TABLES[type];
+    const rows = await queryDatabase(
+        `SELECT ${mysql.escapeId(column)}
+         FROM ${mysql.escapeId(table)}
+         WHERE serverId = ?
+         LIMIT 1`,
+        [id],
+    );
+    if (rows.length === 0 || rows[0][column] === undefined) return fallback;
+    return fromDatabaseValue(rows[0][column], valueType);
+}
+
+export async function getActiveServerSetting(setting, fallback = undefined) {
+    return await getServerSetting(getActiveServerId(), setting, fallback);
 }
 
 export async function setServerSetting(serverId, setting, value) {

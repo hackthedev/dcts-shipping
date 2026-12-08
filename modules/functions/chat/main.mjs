@@ -373,6 +373,12 @@ export async function getMemberList(member, group) {
         const memberId = memberKeys[i];
         const memberObj = members[memberId];
 
+        // a logout or test cleanup may remove the entry after the key snapshot was created.
+        if (!memberObj || typeof memberObj !== "object") {
+            delete members[memberId];
+            continue;
+        }
+
         // legacy migrated members may not have a loginName yet
         if(!memberObj.loginName && memberObj.onboarding !== true) continue;
         if(await shouldIgnoreMember(memberObj)) continue;
@@ -383,9 +389,17 @@ export async function getMemberList(member, group) {
 
         var highestMemberRole = getMemberHighestRole(memberId);
         sortedMembers[memberId] = await getCastingMemberObject(memberObj);
-        sortedMembers[memberId].highestRole = getRoleCastingObject(highestMemberRole);
+        if (highestMemberRole) {
+            sortedMembers[memberId].highestRole = getRoleCastingObject(highestMemberRole);
+        }
 
-        const { isOnline, minutesPassed } = await getMemberLastOnline(memberId);
+        const lastOnline = await getMemberLastOnline(memberId);
+        if (!lastOnline) {
+            delete members[memberId];
+            delete sortedMembers[memberId];
+            continue;
+        }
+        const { isOnline, minutesPassed } = lastOnline;
 
         // if the user is offline
         if (!isOnline){

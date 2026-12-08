@@ -1146,7 +1146,6 @@ export function applyServerToConfig(config, server, settings = null) {
     setIfPresent(info, "countryCode", server.countryCode);
     setIfPresent(info, "messageLoadLimit", server.messageLoadLimit);
     setIfPresent(info, "maxUploadStorageMb", server.maxUploadStorageMb);
-    setIfPresent(info, "maxUploadStorage", server.maxUploadStorageMb);
     setIfPresent(info, "rateLimit", server.rateLimit);
     setIfPresent(info, "dropInterval", server.dropInterval);
     setIfPresent(info, "defaultTheme", server.defaultTheme);

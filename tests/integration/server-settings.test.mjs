@@ -8,13 +8,17 @@ import {
 } from "../security/helpers.mjs";
 import { waitUntil } from "./server-helpers.mjs";
 
-const MEDIA_KEYS = ["maxUploadStorage", "useCloudflareImageCDN", "cfAccountId", "cfAccountToken", "cfHash"];
+const MEDIA_KEYS = ["maxUploadStorageMb", "useCloudflareImageCDN", "cfAccountId", "cfAccountToken", "cfHash"];
 
 let socket;
 let saved;
 
 function info() {
     return serverconfig.serverinfo;
+}
+
+function maxUploadStorage() {
+    return info().maxUploadStorageMb ?? 1024;
 }
 
 function restoreKeys(target, snapshot, keys) {
@@ -74,7 +78,7 @@ describe("getServerInfo", () => {
     test("members do not get the management fields", async () => {
         const res = await emit(socket, "getServerInfo", auth(USER));
 
-        for (const key of ["rateLimit", "dropInterval", "maxUploadStorage", "moderation", "login", "discovery", "sql", "livekit"]) {
+        for (const key of ["rateLimit", "dropInterval", "maxUploadStorage", "maxUploadStorageMb", "moderation", "login", "discovery", "sql", "livekit"]) {
             expect([key, key in res.serverinfo]).toEqual([key, false]);
         }
     });
@@ -84,7 +88,8 @@ describe("getServerInfo", () => {
 
         expect(res.serverinfo.rateLimit).toBe(info().rateLimit);
         expect(res.serverinfo.dropInterval).toBe(info().dropInterval);
-        expect(res.serverinfo.maxUploadStorage).toBe(info().maxUploadStorage);
+        expect(res.serverinfo.maxUploadStorage).toBe(maxUploadStorage());
+        expect(res.serverinfo.maxUploadStorageMb).toBe(maxUploadStorage());
         expect(res.serverinfo.moderation).toEqual(info().moderation);
         expect(res.serverinfo.registration).toEqual(info().registration);
         expect(res.serverinfo.discovery).toEqual(info().discovery);
@@ -247,7 +252,7 @@ describe("saveMediaSettings", () => {
         const res = await emit(socket, "saveMediaSettings", auth(ADMIN, settings));
 
         expect(res.type).toBe("success");
-        expect(info().maxUploadStorage).toBe(2048);
+        expect(info().maxUploadStorageMb).toBe(2048);
         expect(info().useCloudflareImageCDN).toBe(true);
         expect(info().cfAccountId).toBe("sec-account");
         expect(info().cfAccountToken).toBe("sec-token");
@@ -255,6 +260,7 @@ describe("saveMediaSettings", () => {
 
         const managed = await emit(socket, "getServerInfo", auth(ADMIN));
         expect(managed.serverinfo.maxUploadStorage).toBe(2048);
+        expect(managed.serverinfo.maxUploadStorageMb).toBe(2048);
     });
 });
 

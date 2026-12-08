@@ -120,7 +120,6 @@ export default (io) => (socket) => {
                     const maxUploadStorage = normalizeVar(stripHTML(
                         member.serverinfo.maxUploadStorageMb ?? member.serverinfo.maxUploadStorage,
                     ));
-                    serverconfig.serverinfo.maxUploadStorage = maxUploadStorage;
                     serverconfig.serverinfo.maxUploadStorageMb = maxUploadStorage;
                 }
                 if(member?.serverinfo?.rateLimit !== undefined) serverconfig.serverinfo.rateLimit = normalizeVar(member.serverinfo.rateLimit);

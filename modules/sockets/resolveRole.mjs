@@ -18,7 +18,11 @@ export default (io) => (socket) => {
             member.token = xssFilters.inHTMLData(member.token)
 
             try {
-                var resolved = copyObject(serverconfig.serverroles[member.target]);
+                const role = serverconfig.serverroles[member.target];
+                if (!role || typeof role !== "object") {
+                    return response({ type: "error", msg: "Role not found" });
+                }
+                var resolved = copyObject(role);
                 response({ type: "success", msg: "Role was resolved", data: getRoleCastingObject(resolved) });
             }
             catch (e) {

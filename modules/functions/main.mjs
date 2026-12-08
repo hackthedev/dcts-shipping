@@ -922,8 +922,7 @@ export function getRoleCastingObject(role) {
     role = copyObject(role);
 
     if (!role || typeof role !== "object") {
-        console.error("getRoleCastingObject: Invalid input: Expected an object");
-        return;
+        return null;
     }
 
     const keysToDelete = [

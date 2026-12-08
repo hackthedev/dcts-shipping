@@ -3,6 +3,9 @@ import {backupSystem} from "../main.mjs";
 import Logger from "@hackthedev/terminal-logger";
 import {saveConfig, serverconfig} from "../init/config.mjs";
 
+// One-release compatibility migration for installations created before multi-server support.
+export const LEGACY_SINGLE_SERVER_MIGRATION = "legacy_single_server_to_database";
+
 export async function createMigrationTask(name){
     return await queryDatabase("INSERT IGNORE INTO migrations (migration_name) VALUES (?)", [name])
 }
@@ -21,6 +24,35 @@ export async function getMigrationTask(name, createIfNull = false){
     }
 
     if(resultRow.length > 0) return resultRow[0];
+}
+
+export async function migrateLegacySingleServer(config) {
+    const {
+        createServer,
+        getServers,
+        importLegacyServerConfig,
+    } = await import("../servers.mjs");
+
+    let servers = await getServers();
+    if (servers.length === 0) {
+        await createServer("0");
+        servers = await getServers();
+    }
+
+    const completed = await getMigrationTask(LEGACY_SINGLE_SERVER_MIGRATION);
+    if (completed?.done === 1) return;
+
+    if (servers.length > 1) {
+        await createMigrationTask(LEGACY_SINGLE_SERVER_MIGRATION);
+        await completeMigrationTask(LEGACY_SINGLE_SERVER_MIGRATION);
+        return;
+    }
+
+    if (Number(config?.serverinfo?.setup ?? 0) !== 1) return;
+
+    await importLegacyServerConfig(config, "0");
+    await createMigrationTask(LEGACY_SINGLE_SERVER_MIGRATION);
+    await completeMigrationTask(LEGACY_SINGLE_SERVER_MIGRATION);
 }
 
 export async function checkMigrations(){

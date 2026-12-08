@@ -1076,8 +1076,8 @@ async function saveRuntimeRegistrationCodes(connection, config, serverId) {
     }
 }
 
-export async function saveServerRuntimeConfig(config) {
-    const serverId = normalizeServerId(config.runtime?.serverId);
+export async function saveServerRuntimeConfig(config, targetServerId = config.runtime?.serverId) {
+    const serverId = normalizeServerId(targetServerId);
     const sql = config.serverinfo?.sql;
     if (!sql?.database) {
         throw new Error("Server runtime config is missing SQL settings");
@@ -1104,6 +1104,17 @@ export async function saveServerRuntimeConfig(config) {
     } finally {
         await connection.end();
     }
+}
+
+export async function importLegacyServerConfig(config, serverId = "0") {
+    const id = normalizeServerId(serverId);
+    if (Number(config?.serverinfo?.setup ?? 0) !== 1) {
+        throw new Error("Legacy config is not marked as set up");
+    }
+
+    await createServer(id);
+    await saveServerRuntimeConfig(config, id);
+    return await getServer(id);
 }
 
 function parseJson(value, fallback) {

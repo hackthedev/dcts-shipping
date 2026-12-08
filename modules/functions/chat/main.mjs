@@ -225,6 +225,7 @@ export function resolveRolesByUserId(id) {
 
     for (const role of roles) {
         const roleConfig = serverconfig.serverroles[role];
+        if (!roleConfig || !Array.isArray(roleConfig.members)) continue;
         if (roleConfig.members.includes(id) && !userRoles.includes(role)) {
             userRoles.push(role); // Add role if user is a member and not already included
         }
@@ -295,11 +296,13 @@ export async function hasVerifiedKey(id){
 export async function getMemberProfile(id) {
 
     if(serverconfig.servermembers[id]){
-        let roles = Object.keys(serverconfig.serverroles).map(role => ({
-            id: role,
-            ...serverconfig.serverroles[role].info,
-            members: serverconfig.serverroles[role].members
-        }));
+        let roles = Object.entries(serverconfig.serverroles)
+            .filter(([, role]) => role && typeof role === "object")
+            .map(([roleId, role]) => ({
+                id: roleId,
+                ...role.info,
+                members: role.members ?? [],
+            }));
 
         roles.sort((a, b) => b.sortId - a.sortId);
         roles = roles.filter(role => role.members.includes(id));
@@ -664,15 +667,19 @@ export async function getChannelTree(member) {
 
             // Foreach server role
             for (const role of Object.keys(roles)) {
+                const roleConfig = roles[role];
+                if (!roleConfig || !Array.isArray(roleConfig.members)) continue;
 
                 // if the member is part of the role
-                if (roles[role].members.includes(member.id)) {
+                if (roleConfig.members.includes(member.id)) {
 
                     // if the user has the permission to either view the channel or manage channels
                     if (await hasPermission(member.id, "viewChannel", chan.id) || await hasPermission(member.id, "manageChannels", member.group)) {
 
-
-                        setJson(channeltree, `groups.${group}.categories.${cat.info.id}.channel.${chan.id}`, getChannelCastingObject(serverconfig.groups[group].channels.categories[cat.info.id].channel[chan.id]))
+                        const channelConfig = serverconfig.groups[group]?.channels?.categories[cat.info.id]?.channel?.[chan.id];
+                        if (channelConfig) {
+                            setJson(channeltree, `groups.${group}.categories.${cat.info.id}.channel.${chan.id}`, getChannelCastingObject(channelConfig))
+                        }
 
                         if (added_channels.includes(chan.id + "_" + chan.name) === false) {
 

@@ -54,7 +54,10 @@ import {hasPermission} from "./modules/functions/chat/main.mjs";
 import {powVerifiedUsers,} from "./modules/sockets/pow.mjs";
 
 import {loadMembersFromDB} from "./modules/functions/mysql/helper.mjs";
-import {checkMigrations} from "./modules/functions/migrations/helper.mjs";
+import {
+    checkMigrations,
+    migrateLegacySingleServer,
+} from "./modules/functions/migrations/helper.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {getCache, setCache} from "./modules/functions/ip-cache.mjs";
 import {emitErrorToTestingClient} from "./modules/sockets/onErrorTesting.mjs";
@@ -197,10 +200,7 @@ process.on("unhandledRejection", (reason) => {
 
 async function startDctssWorkers() {
     await setupDbConnection();
-
-    if ((await getServers()).length === 0) {
-        await createServer("0");
-    }
+    await migrateLegacySingleServer(serverconfig);
 
     const servers = await getServers();
     const workers = new Map();
@@ -322,10 +322,7 @@ export async function initDCTSServer() {
 
     try {
         await setupDbConnection();
-
-        if (isMainThread && (await getServers()).length === 0) {
-            await createServer("0");
-        }
+        if (isMainThread) await migrateLegacySingleServer(serverconfig);
         getServerEmojiDirectory(getActiveServerId());
 
         // load some data etc

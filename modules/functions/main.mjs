@@ -891,8 +891,7 @@ export function getChannelCastingObject(channelObject) {
     channelObject = copyObject(channelObject);
 
     if (!channelObject || typeof channelObject !== "object") {
-        console.error("getRoleCastingObject: Invalid input: Expected an object");
-        return;
+        return null;
     }
 
     const keysToDelete = [

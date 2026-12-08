@@ -58,8 +58,10 @@ export function getMemberHighestUploadLimit(id) {
     var uploadMB = null;
 
     Object.keys(roles).forEach(function (role) {
-        if (roles[role].members.includes(id)) {
-            let roleUploadMB = Number(roles[role].permissions?.maxUpload ?? 0);
+        const roleConfig = roles[role];
+        if (!roleConfig || !Array.isArray(roleConfig.members)) return;
+        if (roleConfig.members.includes(id)) {
+            let roleUploadMB = Number(roleConfig.permissions?.maxUpload ?? 0);
 
             if (uploadMB === null || roleUploadMB > uploadMB) {
                 uploadMB = roleUploadMB;
@@ -80,10 +82,12 @@ export function getMemberHighestRole(id) {
     var returnRole = null;
 
     Object.keys(roles).forEach(function (role) {
-        if (roles[role].members.includes(id)) {
-            if (roles[role].info.sortId > sortIndex) {
-                sortIndex = roles[role].info.sortId;
-                returnRole = roles[role];
+        const roleConfig = roles[role];
+        if (!roleConfig || !Array.isArray(roleConfig.members)) return;
+        if (roleConfig.members.includes(id)) {
+            if (roleConfig.info.sortId > sortIndex) {
+                sortIndex = roleConfig.info.sortId;
+                returnRole = roleConfig;
             }
         }
     });

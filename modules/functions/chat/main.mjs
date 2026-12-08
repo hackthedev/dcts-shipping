@@ -313,13 +313,12 @@ export async function getMemberProfile(id) {
 }
 
 export async function shouldIgnoreMember(member){
-    if (!member?.lastOnline) return true;
-
     if(member?.author?.id || member?.id){
         let isBanned = await getBan(member?.author?.id ?? member?.id);
         if(isBanned !== null) return true;
     }
 
+    if (!member?.lastOnline) return false;
     return new Date(member?.lastOnline) <= getNewDate(`-${serverconfig.serverinfo.system.members.ignoreTimeout}`);
 }
 
@@ -374,8 +373,8 @@ export async function getMemberList(member, group) {
         const memberId = memberKeys[i];
         const memberObj = members[memberId];
 
-        // didnt finish onboarding yet
-        if(!memberObj.loginName) continue;
+        // legacy migrated members may not have a loginName yet
+        if(!memberObj.loginName && memberObj.onboarding !== true) continue;
         if(await shouldIgnoreMember(memberObj)) continue;
 
         if(!await hasPermission(memberId, "viewChannel", member.channel)) {

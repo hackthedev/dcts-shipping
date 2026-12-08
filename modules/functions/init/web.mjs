@@ -9,15 +9,17 @@ import FrontendLibs from "@hackthedev/frontend-libs";
 import CaddySdk from "@hackthedev/caddy-sdk";
 import {execSync} from "node:child_process";
 import fs from "fs";
+import {workerData} from "node:worker_threads";
+import {getActiveServer} from "../servers.mjs";
 
 export let starter = null;
 export let app = null;
 export let express = null;
 export let server = null;
-let nodeArgs = process.argv;
+let nodeArgs = workerData?.args ?? process.argv.slice(2);
 
 export function getWebPort(){
-    return process.env.PORT ?? serverconfig?.serverinfo?.port;
+    return getActiveServer()?.port ?? process.env.PORT ?? serverconfig?.serverinfo?.port;
 }
 
 export function skipCaddy(){
@@ -52,9 +54,10 @@ export async function setupCaddy(){
 }
         `)
         }
-        if(!dctsConfig && serverconfig?.serverinfo?.app?.url?.dcts !== "chat.example.com"){
+        const dctsUrl = serverconfig?.serverinfo?.app?.url?.dcts;
+        if(!dctsConfig && dctsUrl && dctsUrl !== "chat.example.com"){
             await caddy.setConfig("dcts",
-                `${serverconfig.serverinfo.app.url.dcts} {
+                `${dctsUrl} {
     reverse_proxy 127.0.0.1:2052
 }
         `)

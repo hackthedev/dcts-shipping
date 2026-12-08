@@ -4,8 +4,183 @@ import {setLongInterval, toSeconds} from "../main.mjs";
 import Logger from "../logger.mjs";
 import {saveConfig, serverconfig} from "./config.mjs";
 import dSyncSql from "@hackthedev/dsync-sql"
+import mysql from "mysql2/promise";
 
 export let db = null;
+
+const SERVER_SCOPED_INDEX_MIGRATIONS = [
+    {
+        table: "dm_rooms",
+        drop: ["roomId"],
+        add: [
+            "UNIQUE KEY unique_server_dm_room (serverId, roomId)",
+            "KEY idx_dm_rooms_server (serverId)",
+        ],
+    },
+    {
+        table: "dm_reads",
+        drop: ["unique_member_target"],
+        add: [
+            "UNIQUE KEY unique_server_member_target (serverId, memberId, targetId)",
+            "KEY idx_dm_reads_server_member (serverId, memberId)",
+        ],
+    },
+    {
+        table: "dm_room_participants",
+        drop: ["unique_room_member"],
+        add: [
+            "UNIQUE KEY unique_server_room_member (serverId, roomId, memberId)",
+            "KEY idx_dm_participants_member (serverId, memberId)",
+            "KEY idx_dm_participants_room (serverId, roomId)",
+        ],
+    },
+    {
+        table: "dms",
+        drop: ["messageId"],
+        add: [
+            "UNIQUE KEY unique_server_dm_message (serverId, messageId)",
+            "KEY idx_dms_server_room (serverId, roomId, createdAt)",
+        ],
+    },
+    {
+        table: "messages",
+        drop: ["messageId"],
+        add: [
+            "UNIQUE KEY unique_server_message (serverId, messageId)",
+            "KEY idx_messages_server_room (serverId, room, createdAt)",
+            "KEY idx_messages_server_author (serverId, authorId, createdAt)",
+        ],
+    },
+    {
+        table: "message_reactions",
+        drop: ["cid"],
+        add: [
+            "UNIQUE KEY unique_server_reaction (serverId, cid)",
+            "KEY idx_reactions_server_message (serverId, messageId)",
+        ],
+    },
+    {
+        table: "message_logs",
+        add: [
+            "KEY idx_message_logs_server_message (serverId, messageId)",
+        ],
+    },
+    {
+        table: "reports",
+        add: [
+            "KEY idx_reports_server_status (serverId, reportStatus)",
+        ],
+    },
+    {
+        table: "auditlog",
+        add: [
+            "KEY idx_auditlog_server_time (serverId, datetime)",
+        ],
+    },
+    {
+        table: "bans",
+        drop: ["memberId", "publicKey"],
+        add: [
+            "UNIQUE KEY unique_server_ban_member (serverId, memberId)",
+            "KEY idx_bans_server (serverId)",
+        ],
+    },
+    {
+        table: "mutes",
+        drop: ["identifier"],
+        add: [
+            "UNIQUE KEY unique_server_mute (serverId, identifier(191))",
+            "KEY idx_mutes_server (serverId)",
+        ],
+    },
+    {
+        table: "role_permissions",
+        drop: ["uq_role_permission"],
+        add: [
+            "UNIQUE KEY unique_server_role_permission (roleId, serverId, permission_name)",
+            "KEY idx_role_permissions_server (serverId, roleId)",
+        ],
+    },
+];
+
+async function indexExists(table, index) {
+    const rows = await db.queryDatabase(
+        `SELECT 1
+         FROM information_schema.statistics
+         WHERE table_schema = DATABASE()
+           AND table_name = ?
+           AND index_name = ?
+         LIMIT 1`,
+        [table, index],
+    );
+    return rows.length > 0;
+}
+
+async function columnExists(table, column) {
+    const rows = await db.queryDatabase(
+        `SELECT 1
+         FROM information_schema.columns
+         WHERE table_schema = DATABASE()
+           AND table_name = ?
+           AND column_name = ?
+         LIMIT 1`,
+        [table, column],
+    );
+    return rows.length > 0;
+}
+
+function indexName(indexDefinition) {
+    const match = indexDefinition.match(/^[A-Z ]*KEY\s+([^\s(]+)/);
+    return match?.[1] ?? null;
+}
+
+async function migrateServerScopedIndexes() {
+    await db.queryDatabase(`
+        UPDATE role_permissions rp
+        INNER JOIN roles r ON r.id = rp.roleId
+        SET rp.serverId = r.serverId
+        WHERE rp.serverId = '0'
+          AND r.serverId <> '0'
+    `);
+
+    for (const migration of SERVER_SCOPED_INDEX_MIGRATIONS) {
+        for (const definition of migration.add ?? []) {
+            const name = indexName(definition);
+            if (!name || await indexExists(migration.table, name)) continue;
+            try {
+                await db.queryDatabase(
+                    `ALTER TABLE ${mysql.escapeId(migration.table)} ADD ${definition}`,
+                );
+            } catch (error) {
+                Logger.warn(`Could not add index ${name} to ${migration.table}`);
+                Logger.warn(error);
+            }
+        }
+
+        for (const index of migration.drop ?? []) {
+            if (!await indexExists(migration.table, index)) continue;
+            await db.queryDatabase(
+                `ALTER TABLE ${mysql.escapeId(migration.table)} DROP INDEX ${mysql.escapeId(index)}`,
+            );
+        }
+    }
+}
+
+async function removeLegacyServerDatabaseColumn() {
+    if (!await columnExists("servers", "databaseName")) return;
+
+    const rows = await db.queryDatabase(
+        "SELECT id, databaseName FROM servers WHERE databaseName <> ?",
+        [serverconfig.serverinfo.sql.database],
+    );
+    if (rows.length > 0) {
+        Logger.warn("Removing per-server database settings; all servers will use the shared DCTS database.");
+    }
+
+    await db.queryDatabase(
+        `ALTER TABLE ${mysql.escapeId("servers")} DROP COLUMN ${mysql.escapeId("databaseName")}`,
+    );
+}
 
 export function processDbEnvData() {
     // accept env vars and if present save them in the config
@@ -99,11 +274,6 @@ export async function setupDbConnection() {
     Logger.debug("Database connection established!");
     Logger.space();
 
-    let defaultServerMessageWelcomeText =
-    `<h3>Welcome to the server!</h3>
-    <p>We hope you'll like it here!</p>
-    <p><a style=\"font-size: 10px;color: gray;\" href=\"https://ko-fi.com/shydevil/tip\" target=\"_blank\">Donate <3</a></p>`
-
     // Create a connection pool if sql is enabled
     // SQL Database Structure needed
     // it will create everything if missing (except database)
@@ -112,59 +282,71 @@ export async function setupDbConnection() {
         {
             name: "dm_rooms",
             columns: [
-
                 {name: "id", type: "int(20) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "roomId", type: "varchar(200) NOT NULL UNIQUE KEY"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
+                {name: "roomId", type: "varchar(200) NOT NULL"},
                 {name: "title", type: "varchar(204) NOT NULL DEFAULT 'New Chat'"},
                 {name: "creatorId", type: "varchar(20) NOT NULL"},
                 {name: "createdAt", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_dm_room (serverId, roomId)"},
+                {name: "KEY", type: "idx_dm_rooms_server (serverId)"},
+            ],
         },
         {
             name: "dm_reads",
             columns: [
                 {name: "id", type: "int(20) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "memberId", type: "varchar(204) NOT NULL"},
                 {name: "targetId", type: "varchar(100) NOT NULL"}, // roomId oder channelId
                 {name: "lastReadAt", type: "bigint NOT NULL DEFAULT 0"},
             ],
             keys: [
-                {name: "UNIQUE KEY", type: "unique_member_target (memberId, targetId)"},
-                {name: "KEY", type: "idx_memberId (memberId)"},
+                {name: "UNIQUE KEY", type: "unique_server_member_target (serverId, memberId, targetId)"},
+                {name: "KEY", type: "idx_dm_reads_server_member (serverId, memberId)"},
             ]
         },
         {
             name: "dm_room_participants",
             columns: [
                 {name: "id", type: "int(20) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "roomId", type: "varchar(200) NOT NULL"},
                 {name: "memberId", type: "varchar(204) NOT NULL"},
                 {name: "createdAt", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
             ],
             keys: [
-                {name: "UNIQUE KEY", type: "unique_room_member (roomId, memberId)"},
-                {name: "KEY", type: "idx_memberId (memberId)"},
-                {name: "KEY", type: "idx_roomId (roomId)"},
+                {name: "UNIQUE KEY", type: "unique_server_room_member (serverId, roomId, memberId)"},
+                {name: "KEY", type: "idx_dm_participants_member (serverId, memberId)"},
+                {name: "KEY", type: "idx_dm_participants_room (serverId, roomId)"},
             ]
         },
         {
             name: "dms",
             columns: [
                 {name: "id", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "authorId", type: "varchar(100) NOT NULL"},
                 {name: "roomId", type: "varchar(200) NOT NULL"},
-                {name: "messageId", type: "varchar(100) NOT NULL UNIQUE KEY"},
+                {name: "messageId", type: "varchar(100) NOT NULL"},
                 {name: "message", type: "longtext NOT NULL"},
                 {name: "createdAt", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
                 {name: "editedAt", type: "bigint NULL"},
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_dm_message (serverId, messageId)"},
+                {name: "KEY", type: "idx_dms_server_room (serverId, roomId, createdAt)"},
+            ],
         },
         {
             name: "messages",
             columns: [
                 {name: "id", type: "int NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "authorId", type: "varchar(100) NOT NULL"},
-                {name: "messageId", type: "varchar(100) NOT NULL UNIQUE KEY"},
+                {name: "messageId", type: "varchar(100) NOT NULL"},
                 {name: "room", type: "varchar(200) NOT NULL"},
                 {name: "message", type: "longtext NOT NULL"},
                 {
@@ -175,18 +357,28 @@ export async function setupDbConnection() {
                     name: "editedAt",
                     type: "bigint DEFAULT NULL",
                 },
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_message (serverId, messageId)"},
+                {name: "KEY", type: "idx_messages_server_room (serverId, room, createdAt)"},
+                {name: "KEY", type: "idx_messages_server_author (serverId, authorId, createdAt)"},
+            ],
         },
         {
             name: "message_reactions",
             columns: [
-                {name: "cid", type: "varchar(500) NOT NULL UNIQUE KEY"},
                 {name: "reactionId", type: "int(100) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
+                {name: "cid", type: "varchar(500) NOT NULL"},
                 {name: "messageId", type: "varchar(100) NOT NULL"},
                 {name: "emojiHash", type: "longtext NOT NULL"},
                 {name: "memberId", type: "varchar(100) NOT NULL"},
                 {name: "react_timestamp", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"}
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_reaction (serverId, cid)"},
+                {name: "KEY", type: "idx_reactions_server_message (serverId, messageId)"},
+            ],
         },
         {
             name: "ip_cache",
@@ -219,11 +411,15 @@ export async function setupDbConnection() {
             name: "message_logs",
             columns: [
                 {name: "id", type: "int(100) NOT NULL PRIMARY KEY UNIQUE KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "authorId", type: "varchar(100) NOT NULL"},
                 {name: "messageId", type: "varchar(100) NOT NULL"},
                 {name: "room", type: "text NOT NULL"},
                 {name: "message", type: "longtext NOT NULL"},
-            ]
+            ],
+            keys: [
+                {name: "KEY", type: "idx_message_logs_server_message (serverId, messageId)"},
+            ],
         },
         {
             name: "url_cache",
@@ -237,6 +433,7 @@ export async function setupDbConnection() {
             name: "reports",
             columns: [
                 {name: "id", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "reportCreator", type: "longtext NOT NULL"},
                 {name: "reportedUser", type: "longtext NOT NULL"},
                 {name: "reportType", type: "text NOT NULL"},
@@ -244,12 +441,19 @@ export async function setupDbConnection() {
                 {name: "reportNotes", type: "longtext NULL"},
                 {name: "reportStatus", type: "varchar(100) NOT NULL DEFAULT 'pending'"},
             ],
+            keys: [
+                {name: "KEY", type: "idx_reports_server_status (serverId, reportStatus)"},
+            ],
         },
         {
             name: "auditlog",
             columns: [
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "text", type: "longtext NOT NULL"},
                 {name: "datetime", type: "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP"},
+            ],
+            keys: [
+                {name: "KEY", type: "idx_auditlog_server_time (serverId, datetime)"},
             ],
         },
         {
@@ -283,25 +487,35 @@ export async function setupDbConnection() {
             name: "bans",
             columns: [
                 {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "memberId", type: "varchar(100) NOT NULL UNIQUE"},
-                {name: "publicKey", type: "text NULL UNIQUE"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
+                {name: "memberId", type: "varchar(100) NOT NULL"},
+                {name: "publicKey", type: "text NULL"},
                 {name: "issuerId", type: "varchar(100) NOT NULL"},
                 {name: "ip", type: "varchar(100) DEFAULT NULL"},
                 {name: "reason", type: "varchar(500) DEFAULT NULL"},
                 {name: "created", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
                 {name: "until", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_ban_member (serverId, memberId)"},
+                {name: "KEY", type: "idx_bans_server (serverId)"},
+            ],
         },
         {
             name: "mutes",
             columns: [
                 {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "identifier", type: "text NOT NULL UNIQUE"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
+                {name: "identifier", type: "text NOT NULL"},
                 {name: "issuerId", type: "varchar(100) NOT NULL"},
                 {name: "reason", type: "varchar(500) DEFAULT NULL"},
                 {name: "created", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
                 {name: "until", type: "bigint NOT NULL DEFAULT (UNIX_TIMESTAMP() * 1000)"},
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_mute (serverId, identifier(191))"},
+                {name: "KEY", type: "idx_mutes_server (serverId)"},
+            ],
         },
         {
             name: "servers",
@@ -319,7 +533,6 @@ export async function setupDbConnection() {
                 {name: "homeSubtitle", type: `varchar(500) DEFAULT NULL`},
                 {name: "port", type: "int NOT NULL"},
                 {name: "webPort", type: "int NOT NULL DEFAULT 2052"},
-                {name: "databaseName", type: `varchar(255) NOT NULL DEFAULT 'dcts'`},
                 {name: "url", type: `varchar(500) NOT NULL DEFAULT 'localhost'`},
                 {name: "maxUploadStorageMb", type: "int NOT NULL DEFAULT 1024"},
                 {name: "messengerDefaultFileUploadLimitMB", type: "int NOT NULL DEFAULT 10"},
@@ -375,7 +588,7 @@ export async function setupDbConnection() {
                 {name: "showMemberCountryCodes", type: `int NOT NULL DEFAULT 1`},
                 {name: "inactiveMemberIgnoreTimeout", type: `varchar(255) NOT NULL DEFAULT '30 days'`},
                 {name: "welcomeMessageEnabled", type: `int NOT NULL DEFAULT 1`},
-                {name: "welcomeMessageText", type: `text NULL DEFAULT '${JSON.stringify(defaultServerMessageWelcomeText)}'`},
+                {name: "welcomeMessageText", type: `text NULL DEFAULT NULL`},
             ]
         },
         {
@@ -507,11 +720,16 @@ export async function setupDbConnection() {
             name: "role_permissions",
             columns: [
                 {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
+                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
                 {name: "roleId", type: "varchar(100) NOT NULL"},
                 //
                 {name: "permission_name", type: "varchar(255) NOT NULL"},
                 {name: "permission_value", type: "TEXT NOT NULL"},
-            ]
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_role_permission (roleId, serverId, permission_name)"},
+                {name: "KEY", type: "idx_role_permissions_server (serverId, roleId)"},
+            ],
         },
         {
             name: "role_members",
@@ -645,9 +863,11 @@ export async function setupDbConnection() {
                 ml
                         FROM message_logs ml
                         LEFT JOIN messages m
-                        ON m.messageId = ml.messageId
+                        ON m.serverId = ml.serverId
+                        AND m.messageId = ml.messageId
                         LEFT JOIN reports r
-                        ON JSON_UNQUOTE(JSON_EXTRACT(r.reportData, '$.messageId')) = ml.messageId
+                        ON r.serverId = ml.serverId
+                        AND JSON_UNQUOTE(JSON_EXTRACT(r.reportData, '$.messageId')) = ml.messageId
                         WHERE m.messageId IS NULL
                         AND r.id IS NULL;
             `,
@@ -665,10 +885,12 @@ export async function setupDbConnection() {
         await waitForTable(t);
     }
 
+    await migrateServerScopedIndexes();
+    await removeLegacyServerDatabaseColumn();
+
     // important for preventing a data mess
     await db.queryDatabase(`
         ALTER TABLE role_permissions
-            ADD UNIQUE INDEX IF NOT EXISTS uq_role_permission (roleId, permission_name),
             ADD CONSTRAINT fk_role_permissions_role
             FOREIGN KEY IF NOT EXISTS (roleId)
             REFERENCES roles(id)

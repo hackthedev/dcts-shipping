@@ -7,9 +7,15 @@ import {
     removeFixtures, seedFixtures
 } from "../security/helpers.mjs";
 import { memberHeaders, pngBytes, randomHex, request } from "./server-helpers.mjs";
+import {
+    getActiveServerId,
+    getServerEmojiDirectory,
+    getServerUploadDirectory,
+} from "../../modules/functions/servers.mjs";
 
-const UPLOAD_DIR = "./public/uploads";
-const EMOJI_DIR = "./public/emojis";
+const SERVER_ID = getActiveServerId();
+const UPLOAD_DIR = getServerUploadDirectory(SERVER_ID);
+const EMOJI_DIR = getServerEmojiDirectory(SERVER_ID);
 const PREFIX = `secup${randomHex(8)}`;
 
 const hashes = [];

@@ -369,13 +369,15 @@ export default (io) => (socket) => {
             try {
                 // if a new member joins lets send a system welcome DM.
                 // can be edited in config and is enabled on default.
+                const welcomeMessage = serverconfig.serverinfo.system?.welcome?.message;
                 if (
-                    serverconfig.serverinfo.system.welcome.enabled &&
-                    serverconfig.serverinfo.system.welcome.message.length > 0
+                    serverconfig.serverinfo.system?.welcome?.enabled &&
+                    typeof welcomeMessage === "string" &&
+                    welcomeMessage.length > 0
                 )
                     sendSystemMessage(
                         member.id,
-                        serverconfig.serverinfo.system.welcome.message,
+                        welcomeMessage,
                     );
                 //
                 // you can broadcast messages via the console with the following syntax

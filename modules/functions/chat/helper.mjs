@@ -7,12 +7,16 @@ import {checkMessageObjAuthor, checkMessageObjReactions} from "../../sockets/res
 import {autoAnonymizeMember, autoAnonymizeMessage} from "../main.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {serverconfig} from "../init/config.mjs";
+import {
+    getActiveServerId,
+    getServerEmojiDirectory,
+} from "../servers.mjs";
 
 export function findEmojiByID(id) {
     // Get all local emojis
 
     var filename = "";
-    fs.readdirSync("./public/emojis").forEach(file => {
+    fs.readdirSync(getServerEmojiDirectory(getActiveServerId())).forEach(file => {
         if (file.includes(id)) {
             filename = file;
             return;
@@ -28,8 +32,9 @@ export async function getChannelMessageCount(channelId) {
     const rows = await queryDatabase(
         `SELECT COUNT(*) AS count
          FROM messages
-         WHERE room = ?`,
-        [channelId]
+         WHERE serverId = ?
+           AND room = ?`,
+        [getActiveServerId(), channelId]
     );
 
     return Number(rows?.[0]?.count ?? 0);
@@ -95,8 +100,10 @@ export async function getMemberLatestMessage(memberId, issuerMemberId) {
 
     let messageRow = await queryDatabase(`SELECT *
                                           FROM messages
-                                          WHERE authorId = ?
-                                          ORDER BY createdAt DESC LIMIT 1`, [memberId])
+                                          WHERE serverId = ?
+                                            AND authorId = ?
+                                          ORDER BY createdAt DESC LIMIT 1`,
+        [getActiveServerId(), memberId]);
     if (messageRow?.length === 0) return null;
 
     // some simple processing

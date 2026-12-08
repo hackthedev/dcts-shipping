@@ -4,6 +4,11 @@ import Logger from "@hackthedev/terminal-logger";
 import {checkRateLimit, sendMessageToUser, validateMemberId} from "../functions/main.mjs";
 import {serverconfig} from "../functions/init/config.mjs";
 import fs from "fs";
+import path from "path";
+import {
+    getActiveServerId,
+    getServerEmojiDirectory,
+} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     // socket.on code here
@@ -46,7 +51,8 @@ export default (io) => (socket) => {
                 if (!oldEmoji) return response({type: "error", msg: "Emoji not found"});
                 var newEmoji = `${member.filehash}_${member.emojiName}.${oldEmoji.split(".").pop()}`;
 
-                fs.rename('./public/emojis/' + oldEmoji, `./public/emojis/` + newEmoji, function (err) {
+                const emojiDirectory = getServerEmojiDirectory(getActiveServerId());
+                fs.rename(path.join(emojiDirectory, oldEmoji), path.join(emojiDirectory, newEmoji), function (err) {
                     if (err) {
                         response({type: "error", error: err, msg: "Couldnt update emoji"})
                     } else {

@@ -4,6 +4,7 @@ import https from "https";
 import http from "http";
 import fs from "fs";
 import path from "path";
+import {Worker, isMainThread, parentPort, workerData} from "node:worker_threads";
 import sanitizeHtml from "sanitize-html";
 
 import {io, listenToIO, loadSocketHandlers} from "./modules/functions/init/sockets.mjs";
@@ -67,7 +68,13 @@ import SetupWizard from "@hackthedev/setup-wizard";
 import express from "express";
 import {initLivekitEndpoints} from "./modules/sockets/routes/livekit.mjs";
 import {db, processDbEnvData, setupDbConnection} from "./modules/functions/init/database.mjs";
-import {initConfig, saveConfig, serverconfig, versionCode} from "./modules/functions/init/config.mjs";
+import {
+    initConfig,
+    replaceServerConfig,
+    saveConfig,
+    serverconfig,
+    versionCode,
+} from "./modules/functions/init/config.mjs";
 import dSyncWeb from "@hackthedev/dsync-web";
 import {app, getWebPort, initWebserver, installWebLibs, skipCaddy, starter} from "./modules/functions/init/web.mjs";
 import {
@@ -79,6 +86,16 @@ import {
 
 } from "./modules/functions/init/general.mjs";
 import {getMemberAccountById} from "./modules/functions/member.mjs";
+import {
+    applyServerToConfig,
+    createServer,
+    getActiveServerId,
+    getServerEmojiDirectory,
+    getServerRuntimeConfig,
+    getServers,
+    getServerUploadDirectory,
+    setActiveServer,
+} from "./modules/functions/servers.mjs";
 
 
 // improved now
@@ -100,10 +117,20 @@ export let useridFromSocket = [];
 export let typingMembers = [];
 export let ipsec;
 
-await initConfig();
+const workerServer = workerData?.server ?? null;
+if (workerServer) {
+    setActiveServer(workerServer);
+    parentPort?.postMessage({type: "worker-booted", serverId: workerServer.id});
+}
 
-// handle startup args
-let nodeArgs = process.argv;
+await initConfig();
+if (workerServer) {
+    if (workerData.serverConfig) replaceServerConfig(workerData.serverConfig);
+    else applyServerToConfig(serverconfig, workerServer, workerData.settings);
+}
+
+// handle startup args without mutating process.argv
+let nodeArgs = workerData?.args ?? process.argv.slice(2);
 
 // make it so that tests cant clear console
 if (process.env.NODE_ENV === "test") {
@@ -112,10 +139,6 @@ if (process.env.NODE_ENV === "test") {
     Logger.log = () => {
     };
 }
-
-// remove the first few arguments because fuck that lol
-nodeArgs.shift();
-nodeArgs.shift();
 
 // if we use pterodactyl we dont wanna clear the console
 // because otherwise debugging will be hell
@@ -143,7 +166,7 @@ checkServerDirectories();
 // check if config file exists
 checkFile("./plugins/settings.json", true, "{}");
 
-processDbEnvData();
+if (!workerServer) processDbEnvData();
 
 
 export let dsw = null;
@@ -151,6 +174,10 @@ export let dsw = null;
 export let syncer = null;
 export let inbox = null;
 export let files = new dSyncFiles();
+
+if (import.meta.main && isMainThread) {
+    await startDctssWorkers();
+}
 
 // Catch uncaught errors
 process.on("uncaughtException", function (err) {
@@ -167,6 +194,91 @@ process.on("unhandledRejection", (reason) => {
     Logger.error(reason?.stack || reason);
     emitErrorToTestingClient(reason)
 });
+
+async function startDctssWorkers() {
+    await setupDbConnection();
+
+    if ((await getServers()).length === 0) {
+        await createServer("0");
+    }
+
+    const servers = await getServers();
+    const workers = new Map();
+    let shuttingDown = false;
+
+    async function spawn(server) {
+        if (shuttingDown) return;
+        await createServer(server.id);
+        const serverConfig = await getServerRuntimeConfig(server.id, serverconfig);
+        const worker = new Worker(new URL(import.meta.url), {
+            workerData: {
+                server: {...server},
+                serverConfig,
+                args: [...nodeArgs],
+            },
+        });
+
+        workers.set(String(server.id), worker);
+        Logger.info(`Started worker for server ${server.id} on port ${server.port}`);
+
+        await new Promise((resolve, reject) => {
+            const timeout = setTimeout(
+                () => reject(new Error(`Worker for server ${server.id} did not become ready in time`)),
+                60_000,
+            );
+            const onExit = code => {
+                clearTimeout(timeout);
+                reject(new Error(`Worker for server ${server.id} exited before it became ready (code ${code})`));
+            };
+            worker.once("exit", onExit);
+
+            worker.on("message", message => {
+                if (message?.type === "worker-booted") {
+                    Logger.debug(`Worker bootstrap loaded for server ${message.serverId}`);
+                }
+                if (message?.type === "worker-ready") {
+                    clearTimeout(timeout);
+                    worker.off("exit", onExit);
+                    Logger.success(`Worker for server ${server.id} is ready`);
+                    resolve();
+                }
+            });
+
+            worker.on("error", error => {
+                clearTimeout(timeout);
+                worker.off("exit", onExit);
+                reject(error);
+            });
+        });
+
+        worker.on("exit", code => {
+            workers.delete(String(server.id));
+            if (shuttingDown) return;
+
+            Logger.warn(`Worker for server ${server.id} exited with code ${code}; restarting`);
+            setTimeout(() => spawn(server).catch(error => {
+                Logger.error(`Could not restart worker for server ${server.id}`);
+                Logger.error(error);
+            }), 1000);
+        });
+    }
+
+    for (const server of servers) {
+        await spawn(server);
+    }
+
+    async function shutdown() {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        await Promise.all([...workers.values()].map(worker => worker.terminate()));
+        process.exit(0);
+    }
+
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+
+    await new Promise(() => {});
+}
 
 async function initSocketHandlers() {
     Logger.debug("Loading socket handlers...");
@@ -211,6 +323,11 @@ export async function initDCTSServer() {
     try {
         await setupDbConnection();
 
+        if (isMainThread && (await getServers()).length === 0) {
+            await createServer("0");
+        }
+        getServerEmojiDirectory(getActiveServerId());
+
         // load some data etc
         await loadMembersFromDB();
         await checkMigrations();
@@ -245,7 +362,7 @@ export async function initDCTSServer() {
         await files.registerFileUploadHandle({
             app: starter.app,
             urlPath: "/upload",
-            uploadPath: "./public/uploads",
+            uploadPath: getServerUploadDirectory(getActiveServerId()),
             limits: {
                 getCorsHeaders: async (req) => ({
                     "Access-Control-Allow-Origin": "*",
@@ -256,9 +373,9 @@ export async function initDCTSServer() {
                 getUploadPath: async (req) => {
                     let type = req.headers["x-upload-type"] ?? "upload";
 
-                    if (type === "emoji") return "./public/emojis";
+                    if (type === "emoji") return getServerEmojiDirectory(getActiveServerId());
 
-                    return "./public/uploads";
+                    return getServerUploadDirectory(getActiveServerId());
                 },
 
                 getMaxMB: async (req) => {
@@ -433,17 +550,19 @@ export async function initDCTSServer() {
     }
 
     // Ability to enter "commands" into the terminal window
-    process.stdin.resume();
-    process.stdin.setEncoding("utf8");
+    if (isMainThread) {
+        process.stdin.resume();
+        process.stdin.setEncoding("utf8");
 
-    process.stdin.on("data", function (text) {
-        var data = text.trim();
+        process.stdin.on("data", function (text) {
+            var data = text.trim();
 
-        var args = data.split(" ");
-        var command = args[0];
+            var args = data.split(" ");
+            var command = args[0];
 
-        handleTerminalCommands(command, args);
-    });
+            handleTerminalCommands(command, args);
+        });
+    }
 
 
     await initIPSec();
@@ -1093,8 +1212,18 @@ async function copySetupWizardCustoms() {
     }
 }
 
-// something something deadlock
-if (import.meta.main) {
+if (!isMainThread) {
+    setImmediate(async () => {
+        try {
+            await initWebserver();
+            await initDCTSServer();
+            parentPort?.postMessage({type: "worker-ready", serverId: getActiveServerId()});
+        } catch (err) {
+            Logger.error(err);
+            process.exit(1);
+        }
+    });
+} else if (import.meta.main) {
     setImmediate(async () => {
         try {
             await initSetupWizard(!!skipSetup());

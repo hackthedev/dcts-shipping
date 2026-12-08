@@ -9,6 +9,7 @@ import {serverconfig} from "../init/config.mjs";
 import {cleanMemberData} from "../member.mjs";
 import {assertSafeUrl, safeAgent} from "../network.mjs";
 import nodeFetch from "node-fetch";
+import {getActiveServerId} from "../servers.mjs";
 
 
 export async function exportDatabaseFromPool(pool, outFile) {
@@ -113,22 +114,31 @@ export async function getMediaUrlFromCache(url) {
 }
 
 export async function saveReport(reportCreator, reportedUser, reportType, reportData = null, reportNotes = null) {
-    const query = `INSERT INTO reports (reportCreator, reportedUser, reportType, reportData, reportNotes)
-                   VALUES (?, ?, ?, ?, ?)`;
-    return await queryDatabase(query, [reportCreator, reportedUser, reportType, reportData, reportNotes]);
+    const query = `INSERT INTO reports (serverId, reportCreator, reportedUser, reportType, reportData, reportNotes)
+                   VALUES (?, ?, ?, ?, ?, ?)`;
+    return await queryDatabase(query, [
+        getActiveServerId(),
+        reportCreator,
+        reportedUser,
+        reportType,
+        reportData,
+        reportNotes,
+    ]);
 }
 
 export async function getReports(filter = "") {
     const query = `SELECT *
-                   FROM reports ${filter}`;
-    return await queryDatabase(query, []);
+                   FROM reports
+                   WHERE serverId = ? ${filter}`;
+    return await queryDatabase(query, [getActiveServerId()]);
 }
 
 export async function deleteReport(reportId) {
     const query = `DELETE
                    FROM reports
-                   WHERE id = ?`;
-    return await queryDatabase(query, [reportId]);
+                   WHERE serverId = ?
+                     AND id = ?`;
+    return await queryDatabase(query, [getActiveServerId(), reportId]);
 }
 
 export async function saveChatMessageInDb(message) {
@@ -141,9 +151,9 @@ export async function saveChatMessageInDb(message) {
     delete message.editedAt
 
     const query = `
-        INSERT INTO messages (createdAt, authorId, messageId, message, room, editedAt)
-        VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY
-        UPDATE message = VALUES (message), room = VALUES (room), editedAt = VALUES (editedAt)
+        INSERT INTO messages (serverId, createdAt, authorId, messageId, message, room, editedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY
+        UPDATE message = VALUES(message), room = VALUES(room), editedAt = VALUES(editedAt)
     `;
 
     // get rid of the entire author object
@@ -153,18 +163,32 @@ export async function saveChatMessageInDb(message) {
     }
 
     const encodedMessage = JSON.stringify(message);
-    return await queryDatabase(query, [message?.createdAt ?? new Date().getTime(), message.author.id, message.messageId, encodedMessage, messageRoom, messageEditedAt ?? null]);
+    return await queryDatabase(query, [
+        getActiveServerId(),
+        message?.createdAt ?? new Date().getTime(),
+        message.author.id,
+        message.messageId,
+        encodedMessage,
+        messageRoom,
+        messageEditedAt ?? null,
+    ]);
 }
 
 export async function logEditedChatMessageInDb(message) {
     const query = `
-        INSERT INTO message_logs (authorId, messageId, message, room)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO message_logs (serverId, authorId, messageId, message, room)
+        VALUES (?, ?, ?, ?, ?)
     `;
 
     message.editedTimestamp = new Date().getTime();
     const encodedMessage = JSON.stringify(message);
-    return await queryDatabase(query, [message.author.id, message.messageId, encodedMessage, message.room]);
+    return await queryDatabase(query, [
+        getActiveServerId(),
+        message.author.id,
+        message.messageId,
+        encodedMessage,
+        message.room,
+    ]);
 }
 
 export function leaveAllRooms(socket, memberId = null) {
@@ -278,12 +302,15 @@ export async function getInboxMessages({
 
 
 export async function getChatMessagesFromDb(roomId, index, msgId = null) {
+    const serverId = getActiveServerId();
+
     if (msgId != null) {
         return await queryDatabase(
             `SELECT *
              FROM messages
-             WHERE messageId = ?`,
-            [msgId]
+             WHERE serverId = ?
+               AND messageId = ?`,
+            [serverId, msgId]
         );
     }
 
@@ -291,20 +318,22 @@ export async function getChatMessagesFromDb(roomId, index, msgId = null) {
         return await queryDatabase(
             `SELECT *
              FROM messages
-             WHERE room = ?
+             WHERE serverId = ?
+               AND room = ?
              ORDER BY createdAt DESC
              LIMIT 50`,
-            [roomId]
+            [serverId, roomId]
         );
     } else {
         return await queryDatabase(
             `SELECT *
              FROM messages
-             WHERE room = ?
+             WHERE serverId = ?
+               AND room = ?
                AND createdAt < ?
              ORDER BY createdAt DESC
              LIMIT 50`,
-            [roomId, Number(index)]
+            [serverId, roomId, Number(index)]
         );
     }
 }
@@ -320,8 +349,9 @@ export async function getChatMessageById(msgId) {
 
     const query = `SELECT *
                    FROM messages
-                   WHERE messageId = ?`;
-    return await queryDatabase(query, [msgId]);
+                   WHERE serverId = ?
+                     AND messageId = ?`;
+    return await queryDatabase(query, [getActiveServerId(), msgId]);
 }
 
 export async function getMessageLogsFromDb(msgId) {
@@ -334,8 +364,9 @@ export async function getMessageLogsFromDb(msgId) {
 
     const query = `SELECT *
                    FROM message_logs
-                   WHERE messageId = ?`;
-    return await queryDatabase(query, [msgId]);
+                   WHERE serverId = ?
+                     AND messageId = ?`;
+    return await queryDatabase(query, [getActiveServerId(), msgId]);
 }
 
 export async function deleteChatMessagesFromDb(messageId, type = null) {
@@ -349,14 +380,16 @@ export async function deleteChatMessagesFromDb(messageId, type = null) {
     if (type === "dm") {
         const query = `DELETE
                        FROM dms
-                       WHERE messageId = ?`;
-        return await queryDatabase(query, [messageId]);
+                       WHERE serverId = ?
+                         AND messageId = ?`;
+        return await queryDatabase(query, [getActiveServerId(), messageId]);
     }
 
     const query = `DELETE
                    FROM messages
-                   WHERE messageId = ?`;
-    return await queryDatabase(query, [messageId]);
+                   WHERE serverId = ?
+                     AND messageId = ?`;
+    return await queryDatabase(query, [getActiveServerId(), messageId]);
 }
 
 export async function getStringSizeInBytes(str) {

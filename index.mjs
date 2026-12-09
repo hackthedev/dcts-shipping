@@ -614,9 +614,9 @@ export async function initSetupWizard(bypass = false, startWorkers = false) {
     await copySetupWizardCustoms();
 
     // sql setup
-    let setupDbPass = serverconfig.serverinfo.sql.password || generateId(64);
-    let setupDbUser = serverconfig.serverinfo.sql.username || `dcts_${generateId(10)}`;
-    let setupDbName = serverconfig.serverinfo.sql.database || `dcts_${generateId(10)}`;
+    let setupDbPass = generateId(64);
+    let setupDbUser = `dcts_${generateId(10)}`;
+    let setupDbName = `dcts_${generateId(10)}`;
 
     // livekit config setup
     let setupLivekitKey = generateId(32);
@@ -627,13 +627,8 @@ export async function initSetupWizard(bypass = false, startWorkers = false) {
 
     registerSetupPrerequisites();
 
-    const sql = serverconfig.serverinfo.sql;
-    const hasSqlConfig = !!(sql.host && sql.port && sql.username && sql.password && sql.database);
-    const prerequisitesReady = bypass ? true : await checkPrerequisites();
-    const needsSetup = serverconfig.serverinfo.setup === 0 || !hasSqlConfig || prerequisitesReady === false;
-
     // first time setup
-    if (needsSetup && !skipSetup() && bypass === false) {
+    if ((serverconfig.serverinfo.setup === 0 || await checkPrerequisites() === false) && !skipSetup() && bypass === false) {
         serverconfig.serverinfo.sql.password = setupDbPass;
         serverconfig.serverinfo.sql.username = setupDbUser;
         serverconfig.serverinfo.sql.database = setupDbName;
@@ -738,10 +733,7 @@ export async function initSetupWizard(bypass = false, startWorkers = false) {
                 {
                     title: "MariaDB",
                     check: [
-                        [
-                            `mariadb -N -e "SELECT CONCAT(schema_name, ':', user) FROM information_schema.schemata CROSS JOIN mysql.user WHERE schema_name='${setupDbName}' AND user='${setupDbUser}' LIMIT 1"`,
-                            `${setupDbName}:${setupDbUser}`,
-                        ]
+                        ["mariadb --version", "mariadb from"]
                     ],
                     install: [
                         `DEBIAN_FRONTEND=noninteractive apt install mariadb-server mariadb-client -y`,
@@ -753,6 +745,7 @@ export async function initSetupWizard(bypass = false, startWorkers = false) {
                     execute: [
                         `service mariadb status >/dev/null 2>&1 || service mariadb start`
                     ],
+                    canFail: true,
                 },
                 {
                     title: "Rider",

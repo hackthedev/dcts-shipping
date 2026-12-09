@@ -2,10 +2,6 @@ services:
   dcts-app:
     container_name: dcts
     image: ${DCTS_IMAGE:-ghcr.io/hackthedev/dcts-shipping:${VERSION:-latest}}
-    command:
-      - sh
-      - -c
-      - service mariadb start && exec bun .
     environment:
       - DEBUG=${DEBUG:-false}
     ports:

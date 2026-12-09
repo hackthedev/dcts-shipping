@@ -143,8 +143,8 @@ sudo docker restart dcts  ## apply update
 ```
 
 >[!CAUTION]
->The MariaDB data is stored in the `dcts_mariadb` Docker volume and survives container updates.
->It will still be deleted if you explicitly remove the volume, for example with `docker compose down -v`.
+>MariaDB runs inside the DCTS container. Its files are stored in the `mariadb` Docker volume and survive container updates.
+>Removing that volume, for example with `docker compose down -v`, deletes the database.
 
 ------
 

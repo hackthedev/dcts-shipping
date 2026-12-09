@@ -27,7 +27,7 @@ services:
       - themes:/app/themes
       - livekit:/app/livekit
       - caddy:/app/caddy
-      - database:/var/lib/mysql
+      - mariadb:/var/lib/mysql
 
 volumes:
   configs:
@@ -37,5 +37,4 @@ volumes:
   themes:
   livekit:
   caddy:
-  database:
-    name: dcts_mariadb
+  mariadb:

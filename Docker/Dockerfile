@@ -16,12 +16,8 @@ RUN bun install
 
 COPY . .
 
-COPY Docker/entrypoint.sh /usr/local/bin/dcts-entrypoint
-RUN chmod +x /usr/local/bin/dcts-entrypoint
-
 EXPOSE 2052
 
-ENTRYPOINT ["/usr/local/bin/dcts-entrypoint"]
 CMD ["bun", "."]
 
 LABEL org.opencontainers.image.source=https://github.com/hackthedev/dcts-shipping

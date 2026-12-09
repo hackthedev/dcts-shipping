@@ -7,12 +7,16 @@ import {checkMessageObjAuthor, checkMessageObjReactions} from "../../sockets/res
 import {autoAnonymizeMember, autoAnonymizeMessage} from "../main.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {serverconfig} from "../init/config.mjs";
+import {
+    getActiveServerId,
+    getServerEmojiDirectory,
+} from "../servers.mjs";
 
 export function findEmojiByID(id) {
     // Get all local emojis
 
     var filename = "";
-    fs.readdirSync("./public/emojis").forEach(file => {
+    fs.readdirSync(getServerEmojiDirectory(getActiveServerId())).forEach(file => {
         if (file.includes(id)) {
             filename = file;
             return;
@@ -28,8 +32,9 @@ export async function getChannelMessageCount(channelId) {
     const rows = await queryDatabase(
         `SELECT COUNT(*) AS count
          FROM messages
-         WHERE room = ?`,
-        [channelId]
+         WHERE serverId = ?
+           AND room = ?`,
+        [getActiveServerId(), channelId]
     );
 
     return Number(rows?.[0]?.count ?? 0);
@@ -53,8 +58,10 @@ export function getMemberHighestUploadLimit(id) {
     var uploadMB = null;
 
     Object.keys(roles).forEach(function (role) {
-        if (roles[role].members.includes(id)) {
-            let roleUploadMB = Number(roles[role].permissions?.maxUpload ?? 0);
+        const roleConfig = roles[role];
+        if (!roleConfig || !Array.isArray(roleConfig.members)) return;
+        if (roleConfig.members.includes(id)) {
+            let roleUploadMB = Number(roleConfig.permissions?.maxUpload ?? 0);
 
             if (uploadMB === null || roleUploadMB > uploadMB) {
                 uploadMB = roleUploadMB;
@@ -75,10 +82,12 @@ export function getMemberHighestRole(id) {
     var returnRole = null;
 
     Object.keys(roles).forEach(function (role) {
-        if (roles[role].members.includes(id)) {
-            if (roles[role].info.sortId > sortIndex) {
-                sortIndex = roles[role].info.sortId;
-                returnRole = roles[role];
+        const roleConfig = roles[role];
+        if (!roleConfig || !Array.isArray(roleConfig.members)) return;
+        if (roleConfig.members.includes(id)) {
+            if (roleConfig.info.sortId > sortIndex) {
+                sortIndex = roleConfig.info.sortId;
+                returnRole = roleConfig;
             }
         }
     });
@@ -95,8 +104,10 @@ export async function getMemberLatestMessage(memberId, issuerMemberId) {
 
     let messageRow = await queryDatabase(`SELECT *
                                           FROM messages
-                                          WHERE authorId = ?
-                                          ORDER BY createdAt DESC LIMIT 1`, [memberId])
+                                          WHERE serverId = ?
+                                            AND authorId = ?
+                                          ORDER BY createdAt DESC LIMIT 1`,
+        [getActiveServerId(), memberId]);
     if (messageRow?.length === 0) return null;
 
     // some simple processing

@@ -63,7 +63,11 @@ export default (io) => (socket) => {
 
             if (await hasPermission(member.id, "manageServer")) {
                 // add more objects here
-                serverInfoObj.serverinfo.maxUploadStorageMb = serverconfig.serverinfo.maxUploadStorageMb
+                serverInfoObj.serverinfo.maxUploadStorageMb =
+                    serverconfig.serverinfo.maxUploadStorageMb
+                    ?? serverconfig.serverinfo.maxUploadStorage
+                    ?? 1024;
+                serverInfoObj.serverinfo.maxUploadStorage = serverInfoObj.serverinfo.maxUploadStorageMb;
                 serverInfoObj.serverinfo.rateLimit = serverconfig.serverinfo.rateLimit
                 serverInfoObj.serverinfo.dropInterval = serverconfig.serverinfo.dropInterval
                 serverInfoObj.serverinfo.messageLoadLimit = serverconfig.serverinfo.messageLoadLimit
@@ -93,6 +97,13 @@ export default (io) => (socket) => {
 
                 if(member?.serverinfo?.uploadFileTypes !== undefined) serverconfig.serverinfo.uploadFileTypes = stripHTML(member.serverinfo.uploadFileTypes);
                 if(member?.serverinfo?.defaultChannel !== undefined) serverconfig.serverinfo.defaultChannel = stripHTML(member.serverinfo.defaultChannel);
+                if(member?.serverinfo?.app?.url?.dcts !== undefined) {
+                    serverconfig.serverinfo.app ??= {};
+                    serverconfig.serverinfo.app.url ??= {};
+                    serverconfig.serverinfo.app.url.dcts = stripHTML(member.serverinfo.app.url.dcts)
+                        .replace(/^https?:\/\//i, "")
+                        .replace(/\/+$/, "");
+                }
                 if(member?.serverinfo?.registration?.enabled !== undefined) serverconfig.serverinfo.registration.enabled = normalizeVar(stripHTML(member.serverinfo.registration.enabled));
                 if(member?.serverinfo?.discovery?.enabled !== undefined) serverconfig.serverinfo.discovery.enabled = normalizeVar(stripHTML(member.serverinfo.discovery.enabled));
                 if(member?.serverinfo?.discovery?.defaultStatus !== undefined) serverconfig.serverinfo.discovery.defaultStatus = stripHTML(member.serverinfo.discovery.defaultStatus);
@@ -105,7 +116,12 @@ export default (io) => (socket) => {
                 if(member?.serverinfo?.instance?.contact?.owner?.name !== undefined) serverconfig.serverinfo.instance.contact.owner.name = normalizeVar(stripHTML(member.serverinfo.instance.contact.owner.name));
                 if(member?.serverinfo?.instance?.contact?.signal !== undefined) serverconfig.serverinfo.instance.contact.signal = normalizeVar(stripHTML(member.serverinfo.instance.contact.signal));
 
-                if(member?.serverinfo?.maxUploadStorageMb !== undefined) serverconfig.serverinfo.maxUploadStorageMb = normalizeVar(stripHTML(member.serverinfo.maxUploadStorageMb));
+                if(member?.serverinfo?.maxUploadStorageMb !== undefined || member?.serverinfo?.maxUploadStorage !== undefined) {
+                    const maxUploadStorage = normalizeVar(stripHTML(
+                        member.serverinfo.maxUploadStorageMb ?? member.serverinfo.maxUploadStorage,
+                    ));
+                    serverconfig.serverinfo.maxUploadStorageMb = maxUploadStorage;
+                }
                 if(member?.serverinfo?.rateLimit !== undefined) serverconfig.serverinfo.rateLimit = normalizeVar(member.serverinfo.rateLimit);
                 if(member?.serverinfo?.dropInterval !== undefined) serverconfig.serverinfo.dropInterval = normalizeVar(stripHTML(member.serverinfo.dropInterval));
 
@@ -125,7 +141,7 @@ export default (io) => (socket) => {
                 if (member?.serverinfo?.about) serverconfig.serverinfo.about = sanitizeHTML(member.serverinfo.about);
 
 
-                saveConfig(serverconfig);
+                await saveConfig(serverconfig);
                 return response({error: null})
             }
 

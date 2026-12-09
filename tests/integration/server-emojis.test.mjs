@@ -5,9 +5,15 @@ import {
     auth, emit, openSocket, removeFixtures, seedFixtures, waitForEvent
 } from "../security/helpers.mjs";
 import { pngBytes, randomHex } from "./server-helpers.mjs";
+import {
+    getActiveServerId,
+    getServerEmojiConfigPath,
+    getServerEmojiDirectory,
+} from "../../modules/functions/servers.mjs";
 
-const EMOJI_DIR = "./public/emojis";
-const EMOJI_CONFIG = "./configs/emojis.json";
+const SERVER_ID = getActiveServerId();
+const EMOJI_DIR = getServerEmojiDirectory(SERVER_ID);
+const EMOJI_CONFIG = getServerEmojiConfigPath(SERVER_ID);
 const HASH = randomHex(64);
 const ORIGINAL = `${HASH}_secemoji.png`;
 const RENAMED = `${HASH}_secrenamed.png`;
@@ -51,7 +57,7 @@ describe("getEmojis", () => {
         const res = await emit(socket, "getEmojis", auth(USER));
 
         expect(res.type).toBe("success");
-        const entry = res.data.find(emoji => emoji.filename === ORIGINAL);
+        const entry = res.data.find(emoji => emoji.filename === `${SERVER_ID}/${ORIGINAL}`);
         expect(entry).toBeDefined();
         expect(entry.name).toBe("secemoji");
         expect(entry.allowedRoles).toEqual([]);
@@ -60,7 +66,7 @@ describe("getEmojis", () => {
     test("the emoji is written to the emoji config", async () => {
         const config = JSON.parse(fs.readFileSync(EMOJI_CONFIG, "utf8"));
 
-        expect(config[HASH].filename).toBe(ORIGINAL);
+        expect(config[HASH].filename).toBe(`${SERVER_ID}/${ORIGINAL}`);
         expect(config[HASH].name).toBe("secemoji");
     });
 
@@ -112,9 +118,9 @@ describe("updateEmoji", () => {
         expect(emojiFiles()).toEqual([RENAMED]);
 
         const list = await emit(socket, "getEmojis", auth(USER));
-        const entry = list.data.find(emoji => emoji.filename === RENAMED);
+        const entry = list.data.find(emoji => emoji.filename === `${SERVER_ID}/${RENAMED}`);
         expect(entry.name).toBe("secrenamed");
-        expect(list.data.some(emoji => emoji.filename === ORIGINAL)).toBe(false);
+        expect(list.data.some(emoji => emoji.filename === `${SERVER_ID}/${ORIGINAL}`)).toBe(false);
     });
 
     test("a wrong token gets no answer and renames nothing", async () => {

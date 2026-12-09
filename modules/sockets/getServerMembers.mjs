@@ -13,7 +13,14 @@ export default (io) => (socket) => {
         if (await validateMemberId(member?.id, socket, member?.token) === true
         ) {
             let members = copyObject(serverconfig.servermembers);
+            const serverMemberIds = new Set(
+                (serverconfig.serverroles?.["0"]?.members ?? []).map(String),
+            );
             for(let memberId of Object.keys(members)){
+                if (!serverMemberIds.has(String(memberId))) {
+                    delete members[memberId];
+                    continue;
+                }
                 members[memberId] = await getCastingMemberObject(members[memberId])
             }
 

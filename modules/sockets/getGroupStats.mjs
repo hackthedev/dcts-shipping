@@ -2,6 +2,7 @@ import { xssFilters } from "../../index.mjs";
 import { copyObject, getCastingMemberObject, validateMemberId } from "../functions/main.mjs";
 import { queryDatabase } from "../functions/mysql/mysql.mjs";
 import {serverconfig} from "../functions/init/config.mjs";
+import {getActiveServerId} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     socket.on('getGroupStats', async function (member, response) {
@@ -32,11 +33,12 @@ export default (io) => (socket) => {
             // Get message count and username from database to show most active users;
             let totalGroupMessage = await queryDatabase(`SELECT authorId, COUNT(*) AS message_count
                                                             FROM messages
-                                                            WHERE room LIKE CONCAT(?, '-%')
+                                                            WHERE serverId = ?
+                                                              AND room LIKE CONCAT(?, '-%')
                                                             GROUP BY authorId
                                                             ORDER BY message_count DESC
                                                             LIMIT 100;
-                                                            `, [String(member.group)])
+                                                            `, [getActiveServerId(), String(member.group)])
     
             // Add the user json object to the results so the client doesnt have to resolve each user
             for (let i = 0; i < totalGroupMessage.length; i++) {

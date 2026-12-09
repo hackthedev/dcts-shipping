@@ -4,6 +4,7 @@ import {queryDatabase} from "../functions/mysql/mysql.mjs";
 import xssFilters from "xss-filters";
 import Logger from "@hackthedev/terminal-logger"
 import {stripHTML} from "../functions/sanitizing/functions.mjs";
+import {getActiveServerId} from "../functions/servers.mjs";
 
 export async function getMessageReactionsById(messageId){
     if(!messageId){
@@ -11,7 +12,10 @@ export async function getMessageReactionsById(messageId){
         return;
     }
 
-    let reactionsRow = await queryDatabase(`SELECT * FROM message_reactions WHERE messageId = ?`, [messageId]);
+    let reactionsRow = await queryDatabase(
+        `SELECT * FROM message_reactions WHERE serverId = ? AND messageId = ?`,
+        [getActiveServerId(), messageId],
+    );
     if(reactionsRow.length === 0) return null;
     return reactionsRow;
 }
@@ -30,7 +34,11 @@ export async function addMessageReactionById(messageId, emojiHash, memberId){
         return;
     }
 
-    let insertResult = await queryDatabase(`INSERT IGNORE INTO message_reactions (messageId, emojiHash, memberId, cid) VALUES (?, ?, ?, ?)`, [messageId, emojiHash, memberId, `${messageId}-${memberId}-${emojiHash}`]);
+    let insertResult = await queryDatabase(
+        `INSERT IGNORE INTO message_reactions (serverId, messageId, emojiHash, memberId, cid)
+         VALUES (?, ?, ?, ?, ?)`,
+        [getActiveServerId(), messageId, emojiHash, memberId, `${messageId}-${memberId}-${emojiHash}`],
+    );
     if(insertResult.affectedRows > 0) return true;
     return false;
 }
@@ -49,7 +57,10 @@ export async function removeMessageReactionById(messageId, emojiHash, memberId){
         return;
     }
 
-    let insertResult = await queryDatabase(`DELETE FROM message_reactions WHERE cid = ?`, [`${messageId}-${memberId}-${emojiHash}`]);
+    let insertResult = await queryDatabase(
+        `DELETE FROM message_reactions WHERE serverId = ? AND cid = ?`,
+        [getActiveServerId(), `${messageId}-${memberId}-${emojiHash}`],
+    );
     if(insertResult.affectedRows > 0) return true;
     return false;
 }

@@ -1,75 +1,31 @@
 import path from "path";
-import {projectConfig, serverconfig} from "./config.mjs";
+import {serverconfig} from "./config.mjs";
 //import {versionCode} from "../../../index.mjs";
 import {generateId} from "../main.mjs";
 import {resolveCategoryByChannelId, resolveGroupByChannelId} from "../chat/main.mjs";
 import ExpressStarter from "@hackthedev/express-starter";
 import Logger from "@hackthedev/terminal-logger";
 import FrontendLibs from "@hackthedev/frontend-libs";
-import CaddySdk from "@hackthedev/caddy-sdk";
-import {execSync} from "node:child_process";
+import fs from "fs";
+import {workerData} from "node:worker_threads";
+import {getActiveServer} from "../servers.mjs";
+import {createManagementProxyHandler} from "./managementAccess.mjs";
 
 export let starter = null;
 export let app = null;
 export let express = null;
 export let server = null;
-let nodeArgs = process.argv;
+let nodeArgs = workerData?.args ?? process.argv.slice(2);
 
 export function getWebPort(){
-    return process.env.PORT ?? serverconfig?.serverinfo?.port;
+    return getActiveServer()?.port ?? process.env.PORT ?? serverconfig?.serverinfo?.port;
 }
 
 export function skipCaddy(){
     return nodeArgs?.includes("--skip-caddy")
 }
 
-export async function setupCaddy(){
-    if(skipCaddy()) return;
-
-    try{
-        const caddy = new CaddySdk("dcts");
-        await caddy.resetConfig();
-        let livekitConfig = await caddy.getConfig("livekit");
-        let dctsConfig = await caddy.getConfig("dcts");
-
-        if(!livekitConfig && serverconfig.serverinfo.livekit.url !== "localhost:7880"){
-            await caddy.setConfig("livekit",
-                `${serverconfig.serverinfo.livekit.url} {
-    reverse_proxy localhost:7880 {
-        transport http {
-            versions 1.1
-        }
-    }
-
-     header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        -Server
-    }
-}
-        `)
-        }
-        if(!dctsConfig && serverconfig?.serverinfo?.app?.url?.dcts !== "chat.example.com"){
-            await caddy.setConfig("dcts",
-                `${serverconfig.serverinfo.app.url.dcts} {
-    reverse_proxy 127.0.0.1:2052
-}
-        `)
-        }
-
-        execSync("caddy reload --config=/etc/caddy/Caddyfile");
-    }
-    catch(caddyEx){
-        Logger.error("Error while trying to setup caddy")
-        Logger.error(caddyEx);
-    }
-}
-
 export async function initWebserver(onStarted = null){
-    await setupCaddy();
-
     starter = new ExpressStarter()
     starter.registerErrorHandlers(); // avoid crashing and enable error logging
 
@@ -106,14 +62,19 @@ export async function initWebserver(onStarted = null){
 
     // important for api and everything
     starter.app.use((req, res, next) => {
-        const origin = req.headers.origin;
+        const managementRequest = req.path.startsWith("/management/api");
+
+        res.set("Cache-Control", "no-store");
+
+        if (managementRequest) {
+            return next();
+        }
 
         res.header("Access-Control-Allow-Origin", "*");
         res.header("Vary", "Origin");
         res.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
         res.header("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] || "Content-Type, Authorization, X-Requested-With");
         res.header("Access-Control-Max-Age", "86400");
-        res.set("Cache-Control", "no-store");
 
         if (req.method === "OPTIONS") {
             return res.sendStatus(204);
@@ -125,6 +86,13 @@ export async function initWebserver(onStarted = null){
     app = starter.app;
     express = starter.express;
     server = starter.server;
+
+    if (workerData?.managementApiUrl) {
+        starter.app.use(
+            "/management/api",
+            createManagementProxyHandler(workerData.managementApiUrl),
+        );
+    }
 
     starter.app.use(
         starter.express.static(

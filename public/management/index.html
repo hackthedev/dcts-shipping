@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <meta content="#111318" name="theme-color">
+    <meta content="DCTS multi-server management" name="description">
+
+    <link href="/favicon.ico" rel="icon">
+    <link href="https://fonts.googleapis.com" rel="preconnect">
+    <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto&display=swap" rel="stylesheet">
+    <link href="/css/themes/default/default.css" rel="stylesheet">
+    <link href="/management/style.css" rel="stylesheet">
+
+    <title>DCTS Management</title>
+
+    <script defer src="/management/api.js?v={{random}}"></script>
+    <script defer src="/management/utils.js?v={{random}}"></script>
+    <script defer src="/management/app.js?v={{random}}"></script>
+    <script defer src="/management/views-settings.js?v={{random}}"></script>
+    <script defer src="/management/views-overview.js?v={{random}}"></script>
+    <script defer src="/management/views-members.js?v={{random}}"></script>
+    <script defer src="/management/views-caddy.js?v={{random}}"></script>
+    <script defer src="/management/dialogs.js?v={{random}}"></script>
+    <script defer src="/management/main.js?v={{random}}"></script>
+</head>
+
+<body>
+    <div class="connection-view" id="connectionView">
+        <div class="connection-shell">
+            <aside class="connection-navigation">
+                <div>
+                    <h1>DCTS</h1>
+                    <p>Management</p>
+                </div>
+                <div class="connection-nav-entry is-active">
+                    Connection
+                </div>
+                <small>Session access only</small>
+            </aside>
+
+            <main class="connection-card">
+                <header class="connection-copy">
+                    <h2>Connect</h2>
+                    <p>
+                        Paste the management session token printed in the DCTS terminal.
+                        The token is valid until DCTS restarts.
+                    </p>
+                </header>
+
+                <form class="connection-form" id="connectionForm">
+                    <label class="field">
+                        <span>Session token</span>
+                        <div class="input-with-action">
+                            <input
+                                autocomplete="off"
+                                id="apiTokenInput"
+                                name="token"
+                                placeholder="Paste the token from the terminal"
+                                required
+                                spellcheck="false"
+                                type="password">
+                            <button
+                                aria-label="Show session token"
+                                class="input-action"
+                                id="toggleTokenVisibility"
+                                title="Show token"
+                                type="button">
+                                Show
+                            </button>
+                        </div>
+                    </label>
+
+                    <div class="connection-status" id="connectionStatus" role="alert"></div>
+
+                    <div class="connection-actions">
+                        <button class="button button-primary button-large" id="connectButton" type="submit">
+                            Connect
+                        </button>
+                        <button class="button button-secondary button-large" hidden id="connectionCancelButton" type="button">
+                            Back to management
+                        </button>
+                    </div>
+                </form>
+
+                <div class="connection-help">
+                    <div>
+                        <strong>Where do I find the token?</strong>
+                        <p>
+                            Start DCTS and look for
+                            <code>Management API session token: ...</code>.
+                        </p>
+                    </div>
+                    <a href="/docs/management-api.md" target="_blank" rel="noopener">Open API documentation</a>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <div class="management-app" hidden id="managementApp">
+        <aside class="server-sidebar">
+            <div class="sidebar-brand">
+                <div>
+                    <strong>Server tree</strong>
+                </div>
+            </div>
+
+            <div class="sidebar-heading">
+                <span>Servers</span>
+                <button
+                    aria-label="Create server"
+                    class="button button-secondary button-small"
+                    id="openCreateServerButton"
+                    title="Create server"
+                    type="button">
+                    New server
+                </button>
+            </div>
+
+            <div class="server-list" id="serverList"></div>
+
+            <div class="sidebar-footer">
+                <button class="sidebar-action" id="refreshButton" type="button">
+                    Refresh data
+                </button>
+                <button class="sidebar-action" id="openConnectionButton" type="button">
+                    Connection
+                </button>
+                <button class="sidebar-action danger-text" id="disconnectButton" type="button">
+                    Disconnect
+                </button>
+            </div>
+        </aside>
+
+        <div class="workspace">
+            <header class="topbar">
+                <div class="app-title">
+                    <strong>DCTS Management</strong>
+                </div>
+                <div class="topbar-actions">
+                    <span class="sync-state" id="syncState">Ready</span>
+                    <button class="button button-secondary button-small" id="topRefreshButton" type="button">
+                        Reload
+                    </button>
+                </div>
+            </header>
+
+            <section class="server-header" id="serverHeader">
+                <div>
+                    <p class="eyebrow">Selected server</p>
+                    <h1 id="serverTitle">No server selected</h1>
+                    <div class="server-meta" id="serverMeta"></div>
+                </div>
+                <div class="server-actions" id="serverActions"></div>
+            </section>
+
+            <nav aria-label="Management sections" class="tabs" id="tabs">
+                <button class="tab is-active" data-tab="overview" type="button">Overview</button>
+                <button class="tab" data-tab="settings" type="button">Settings</button>
+                <button class="tab" data-tab="members" type="button">Members</button>
+                <button class="tab" data-tab="caddy" type="button">Caddy</button>
+                <button class="tab" data-tab="access" type="button">Access</button>
+            </nav>
+
+            <main class="view-root" id="viewRoot">
+                <div class="empty-state">
+                    <h2>Loading management data</h2>
+                    <p>Waiting for the management API.</p>
+                </div>
+            </main>
+
+            <footer class="statusbar">
+                <span id="statusConnection">Disconnected</span>
+                <span>Management API: localhost</span>
+                <span id="statusServer">No server selected</span>
+                <span id="statusUpdated">Ready</span>
+            </footer>
+        </div>
+    </div>
+
+    <div class="progress-bar" id="progressBar"></div>
+    <div aria-live="polite" class="toast-region" id="toastRegion"></div>
+
+    <dialog class="app-dialog" id="appDialog">
+        <div class="dialog-header">
+            <div>
+                <p class="eyebrow" id="dialogEyebrow">Management</p>
+                <h2 id="dialogTitle">Dialog</h2>
+            </div>
+            <button aria-label="Close dialog" class="icon-button" id="dialogCloseButton" type="button">
+                ×
+            </button>
+        </div>
+        <div class="dialog-body" id="dialogBody"></div>
+    </dialog>
+</body>
+
+</html>

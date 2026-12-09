@@ -7,15 +7,23 @@ import {
     removeFixtures, seedFixtures
 } from "../security/helpers.mjs";
 import { memberHeaders, pngBytes, randomHex, request } from "./server-helpers.mjs";
+import {
+    getActiveServerId,
+    getServerEmojiDirectory,
+    getServerUploadDirectory,
+} from "../../modules/functions/servers.mjs";
 
-const UPLOAD_DIR = "./public/uploads";
-const EMOJI_DIR = "./public/emojis";
+const SERVER_ID = getActiveServerId();
+const UPLOAD_DIR = getServerUploadDirectory(SERVER_ID);
+const EMOJI_DIR = getServerEmojiDirectory(SERVER_ID);
 const PREFIX = `secup${randomHex(8)}`;
+const STORAGE_FULL_LIMIT_MB = 10 / (1024 * 1024); // ten bytes
 
 const hashes = [];
 let counter = 0;
 let emojiDirExisted = false;
 let emojisBefore = [];
+let uploadLimitBefore;
 
 function sha256(buffer) {
     return crypto.createHash("sha256").update(buffer).digest("hex");
@@ -61,11 +69,14 @@ async function upload(body, { member = null, name = "sec.png", id = fileId(), ch
 
 beforeAll(() => {
     seedFixtures();
+    uploadLimitBefore = serverconfig.serverinfo.maxUploadStorageMb;
     emojiDirExisted = fs.existsSync(EMOJI_DIR);
     emojisBefore = emojiDirExisted ? fs.readdirSync(EMOJI_DIR).sort() : [];
 });
 
 afterAll(async () => {
+    if (uploadLimitBefore === undefined) delete serverconfig.serverinfo.maxUploadStorageMb;
+    else serverconfig.serverinfo.maxUploadStorageMb = uploadLimitBefore;
     removeOwnFiles();
     await removeFixtures();
 });
@@ -276,7 +287,9 @@ describe("Upload limits", () => {
     });
 
     test("uploads are refused when the storage is full", async () => {
-        const saved = serverconfig.serverinfo.maxUploadStorage;
+        const saved = {
+            maxUploadStorageMb: serverconfig.serverinfo.maxUploadStorageMb,
+        };
         const existing = pngBytes();
         const blocked = pngBytes();
         remember(existing);
@@ -284,14 +297,14 @@ describe("Upload limits", () => {
         try {
             expect((await upload(existing, { member: USER })).status).toBe(200);
 
-            serverconfig.serverinfo.maxUploadStorage = 0.00001;
+            serverconfig.serverinfo.maxUploadStorageMb = STORAGE_FULL_LIMIT_MB;
             const res = await upload(blocked, { member: USER });
 
             expect(res.status).toBe(507);
             expect(res.body).toEqual({ ok: false, error: "storage_full" });
             expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(blocked)))).toBe(false);
         } finally {
-            serverconfig.serverinfo.maxUploadStorage = saved;
+            serverconfig.serverinfo.maxUploadStorageMb = saved.maxUploadStorageMb;
         }
     });
 });

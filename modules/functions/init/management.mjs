@@ -1764,11 +1764,12 @@ async function handleCaddy(ctx, req, res, serverId = null, reload = false) {
     throw httpError(405, "method_not_allowed", "Method not allowed");
 }
 
-async function handleManagementSettings(req, res, bodyLimit) {
+async function handleManagementSettings(ctx, req, res) {
     if (req.method === "GET") {
         sendJson(res, 200, {
             loopbackOnly: true,
             ipWhitelist: managementIpWhitelist(),
+            livekitUrl: serverconfig?.serverinfo?.livekit?.url ?? null,
         });
         return;
     }
@@ -1777,26 +1778,49 @@ async function handleManagementSettings(req, res, bodyLimit) {
         throw httpError(405, "method_not_allowed", "Method not allowed");
     }
 
-    const body = await readJsonBody(req, bodyLimit);
-    if (!Array.isArray(body.ipWhitelist)) {
+    const body = await readJsonBody(req, ctx.bodyLimit);
+    if (body.ipWhitelist !== undefined && !Array.isArray(body.ipWhitelist)) {
         throw httpError(400, "invalid_value", "ipWhitelist must be an array");
     }
 
     let ipWhitelist;
-    try {
-        ipWhitelist = normalizeManagementIpWhitelist(body.ipWhitelist);
-    } catch (error) {
-        throw httpError(400, "invalid_value", error.message);
+    if (body.ipWhitelist !== undefined) {
+        try {
+            ipWhitelist = normalizeManagementIpWhitelist(body.ipWhitelist);
+        } catch (error) {
+            throw httpError(400, "invalid_value", error.message);
+        }
+    }
+
+    let livekitUrl;
+    if (body.livekitUrl !== undefined) {
+        const raw = String(body.livekitUrl ?? "").trim();
+        const domainPattern = /^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
+        const match = raw.match(/^(.+?)(:\d{1,5})?$/);
+        const domain = match?.[1] ?? "";
+        if (!domainPattern.test(domain)) {
+            throw httpError(400, "invalid_value", "livekitUrl must be a domain with an optional port");
+        }
+        livekitUrl = `${domain}${match?.[2] ?? ""}`;
     }
 
     serverconfig.serverinfo ??= {};
-    serverconfig.serverinfo.management ??= {};
-    serverconfig.serverinfo.management.ipWhitelist = ipWhitelist;
+    if (ipWhitelist) {
+        serverconfig.serverinfo.management ??= {};
+        serverconfig.serverinfo.management.ipWhitelist = ipWhitelist;
+    }
+    if (livekitUrl) {
+        serverconfig.serverinfo.livekit ??= {};
+        serverconfig.serverinfo.livekit.url = livekitUrl;
+    }
     await saveConfig(serverconfig);
+    const workerSync = await syncAllWorkers(ctx.workerManager);
 
     sendJson(res, 200, {
         loopbackOnly: true,
-        ipWhitelist,
+        ipWhitelist: ipWhitelist ?? managementIpWhitelist(),
+        livekitUrl: serverconfig.serverinfo.livekit?.url ?? null,
+        workerSync,
     });
 }
 
@@ -1830,7 +1854,7 @@ async function routeRequest(ctx, req, res) {
     }
 
     if (segments[1] === "management" && segments.length === 2) {
-        await handleManagementSettings(req, res, ctx.bodyLimit);
+        await handleManagementSettings(ctx, req, res);
         return;
     }
 

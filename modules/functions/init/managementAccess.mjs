@@ -137,9 +137,24 @@ function isLoopbackAddress(ip) {
     return address === "127.0.0.1" || address === "::1";
 }
 
+const PRIVATE_PROXY_NETWORKS = [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "fc00::/7",
+    "fe80::/10",
+];
+
+function isTrustedProxySource(ip) {
+    const address = normalizeIp(ip);
+    if (isLoopbackAddress(address)) return true;
+    return PRIVATE_PROXY_NETWORKS.some((prefix) => matchesCidr(address, prefix));
+}
+
 export function getManagementClientIp(req) {
     const remote = normalizeIp(req.socket?.remoteAddress);
-    if (isLoopbackAddress(remote)) {
+    if (isTrustedProxySource(remote)) {
         const forwarded = normalizeIp(req.headers?.[CLIENT_IP_HEADER]);
         if (net.isIP(forwarded) !== 0) return forwarded;
 

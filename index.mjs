@@ -628,7 +628,8 @@ export async function initSetupWizard(bypass = false, startWorkers = false) {
     registerSetupPrerequisites();
 
     // first time setup
-    if ((serverconfig.serverinfo.setup === 0 || await checkPrerequisites() === false) && !skipSetup() && bypass === false) {
+    const requiresFirstTimeSetup = Number(serverconfig.serverinfo.setup ?? 0) !== 1;
+    if (requiresFirstTimeSetup && !skipSetup() && bypass === false) {
         serverconfig.serverinfo.sql.password = setupDbPass;
         serverconfig.serverinfo.sql.username = setupDbUser;
         serverconfig.serverinfo.sql.database = setupDbName;

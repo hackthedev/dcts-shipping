@@ -58,6 +58,10 @@ export async function checkConfigAdditions() {
     checkObjectKeys(serverconfig, "serverinfo.ssl.cert", "")
     checkObjectKeys(serverconfig, "serverinfo.ssl.chain", "")
 
+    // The management API itself always stays on loopback. This list controls
+    // which client IPs may use the same-origin proxy exposed by a DCTS server.
+    checkObjectKeys(serverconfig, "serverinfo.management.ipWhitelist", ["127.0.0.1", "::1"])
+
     // Legacy runtime containers still used by socket/login guards.
     checkObjectKeys(serverconfig, "ipblacklist", [])
     checkObjectKeys(serverconfig, "banlist", {})
@@ -81,8 +85,9 @@ export async function saveConfig(config) {
         Logger.error(exception);
     }
 
-    if (getActiveServer()) {
-        await saveServerRuntimeConfig(config);
+    const runtimeServerId = getActiveServer()?.id ?? config.runtime?.serverId;
+    if (runtimeServerId) {
+        await saveServerRuntimeConfig(config, runtimeServerId);
         return;
     }
 

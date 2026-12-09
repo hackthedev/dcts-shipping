@@ -7,6 +7,60 @@ import dSyncSql from "@hackthedev/dsync-sql"
 import mysql from "mysql2/promise";
 
 export let db = null;
+const DATABASE_CONNECT_TIMEOUT = 10_000;
+
+class DctsSql extends dSyncSql {
+    async _ensureDatabase() {
+        const {host, port, user, password, database} = this.pool_config;
+        const connection = await mysql.createConnection({
+            host,
+            port,
+            user,
+            password,
+            connectTimeout: 5_000,
+        });
+
+        try {
+            await connection.execute(
+                `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`,
+            );
+            Logger.debug(`database "${database}" ready`);
+        } catch (error) {
+            Logger.error(`could not prepare database "${database}"`);
+            Logger.error(error);
+            throw error;
+        } finally {
+            await connection.end();
+        }
+    }
+}
+
+async function waitForDatabaseConnection(database, timeout = DATABASE_CONNECT_TIMEOUT) {
+    const startedAt = Date.now();
+    let lastError = null;
+
+    while (Date.now() - startedAt < timeout) {
+        let connection = null;
+        try {
+            connection = await database.pool.getConnection();
+            await connection.ping();
+            Logger.debug(`database "${database.connection_info.database}" connected`);
+            return;
+        } catch (error) {
+            lastError = error;
+            Logger.debug(`database connection not ready, retrying`);
+        } finally {
+            connection?.release();
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+    }
+
+    const message = `could not connect to database "${database.connection_info.database}" after ${timeout / 1_000} seconds`;
+    Logger.error(message);
+    if (lastError) Logger.error(lastError);
+    throw new Error(message);
+}
 
 const SERVER_SCOPED_INDEX_MIGRATIONS = [
     {
@@ -238,23 +292,8 @@ export async function waitForTable(table, interval = 1000) {
 }
 
 export async function setupDbConnection() {
-    let dbConnectionTest = await dSyncSql.testConnection({
-        host: serverconfig.serverinfo.sql.host,
-        port: serverconfig.serverinfo.sql.port,
-        username: serverconfig.serverinfo.sql.username,
-        password: serverconfig.serverinfo.sql.password,
-        database: serverconfig.serverinfo.sql.database,
-    })
-
-    // if connection is invalid show it
-    if (!dbConnectionTest) {
-        Logger.error("Database credentials are wrong or connoection failed!!")
-        Logger.error({...serverconfig.serverinfo.sql, password: "*******"})
-        return;
-    }
-
     // init database connection
-    db = new dSyncSql({
+    db = new DctsSql({
         host: serverconfig.serverinfo.sql.host,
         port: serverconfig.serverinfo.sql.port,
         user: serverconfig.serverinfo.sql.username,
@@ -267,12 +306,7 @@ export async function setupDbConnection() {
 
     await db.ready;
 
-    Logger.debug("Checking and waiting for database connection...");
-    Logger.debug("If it takes too long check the data inside the config.json file");
-    Logger.debug("and make sure the database is running and accessible.");
-    await db.waitForConnection();
-    Logger.debug("Database connection established!");
-    Logger.space();
+    await waitForDatabaseConnection(db);
 
     // Create a connection pool if sql is enabled
     // SQL Database Structure needed

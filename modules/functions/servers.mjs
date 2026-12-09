@@ -6,11 +6,9 @@ import {queryDatabase} from "./mysql/mysql.mjs";
 
 const SERVER_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const SETTING_ID_PATTERN = /^[a-zA-Z0-9_.-]+$/;
-const DEFAULT_WELCOME_MESSAGE = `<h3>Welcome to the server!</h3>
+export const DEFAULT_WELCOME_MESSAGE = `<h3>Welcome to the server!</h3>
 <p>We hope you'll like it here!</p>
-<p>
-    If you ever need help press the <b>Support</b> button on the top!
-</p>`;
+<p><a href="https://ko-fi.com/shydevil/tip" target="_blank">Donate &lt;3</a></p>`;
 const DEFAULT_UPLOAD_FILE_TYPES = {
     allowed: [
         "image/png",
@@ -88,6 +86,10 @@ const SERVER_COLUMNS = new Set([
     "welcomeMessageText",
 ]);
 const SERVER_COLUMN_ALIASES = {
+    banner: "banner_url",
+    maxUploadStorage: "maxUploadStorageMb",
+    powDifficulty: "pow_difficulty",
+    registrationEnabled: "registration_enabled",
     "serverinfo.name": "name",
     "serverinfo.description": "description",
     "serverinfo.setup": "setup",
@@ -166,6 +168,10 @@ export function normalizeServerId(serverId) {
 }
 
 export function setActiveServer(server) {
+    if (server === null) {
+        activeServer = null;
+        return null;
+    }
     if (!server?.id) throw new Error("Active server is missing an id");
     activeServer = {...server, id: normalizeServerId(server.id)};
     return activeServer;
@@ -198,6 +204,39 @@ function serverSettingPath(setting) {
     return String(setting)
         .trim()
         .replace(/^serverinfo\./, "");
+}
+
+function resolveServerColumn(settingPath) {
+    return SERVER_COLUMN_ALIASES[settingPath]
+        ?? SERVER_COLUMN_ALIASES[`serverinfo.${settingPath}`]
+        ?? settingPath;
+}
+
+function settingUpdateObject(settingPath, value) {
+    const result = {};
+    const keys = settingPath.split(".").filter(Boolean);
+    let target = result;
+
+    for (let index = 0; index < keys.length; index += 1) {
+        const key = keys[index];
+        if (index === keys.length - 1) target[key] = value;
+        else target = target[key] ??= {};
+    }
+
+    return result;
+}
+
+async function syncActiveServerConfig(serverId, settings = null, server = null) {
+    const id = normalizeServerId(serverId);
+    if (!activeServer || activeServer.id !== id) return false;
+
+    const serverRow = server ?? await getServer(id);
+    if (!serverRow) return false;
+
+    const {serverconfig} = await import("./init/config.mjs");
+    applyServerToConfig(serverconfig, serverRow, settings);
+    activeServer = {...activeServer, ...serverRow, id};
+    return true;
 }
 
 function toDatabaseValue(value, type) {
@@ -483,11 +522,12 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
 
     if (settingPath === "id") return id;
 
-    const serverColumn = SERVER_COLUMN_ALIASES[settingPath] ?? settingPath;
+    const serverColumn = resolveServerColumn(settingPath);
     if (SERVER_COLUMNS.has(serverColumn)) {
         const server = await getServer(id);
         if (!server || server[serverColumn] === undefined) return fallback;
 
+        await syncActiveServerConfig(id, null, server);
         const valueType = JSON_SERVER_COLUMNS.has(serverColumn)
             ? "json"
             : BOOLEAN_SERVER_COLUMNS.has(serverColumn)
@@ -503,7 +543,7 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
              WHERE serverId = ?`,
             [id],
         );
-        return Object.fromEntries(rows.map(row => [
+        const accessCodes = Object.fromEntries(rows.map(row => [
             row.code,
             {
                 expires: Number(row.expires),
@@ -511,6 +551,8 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
                 createdBy: row.createdBy ?? null,
             },
         ]));
+        await syncActiveServerConfig(id, {registrationCodes: rows});
+        return accessCodes;
     }
 
     const nested = NESTED_SETTING_COLUMNS[settingPath];
@@ -526,15 +568,16 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
         [id],
     );
     if (rows.length === 0 || rows[0][column] === undefined) return fallback;
-    return fromDatabaseValue(rows[0][column], valueType);
+    const value = fromDatabaseValue(rows[0][column], valueType);
+    await syncActiveServerConfig(
+        id,
+        settingUpdateObject(settingPath, value),
+    );
+    return value;
 }
 
 export async function getServerSetting(setting, fallback = undefined) {
     return await getServerSettingForServer(getActiveServerId(), setting, fallback);
-}
-
-export async function getActiveServerSetting(setting, fallback = undefined) {
-    return await getServerSetting(setting, fallback);
 }
 
 export async function setServerSettingForServer(serverId, setting, value) {
@@ -544,7 +587,7 @@ export async function setServerSettingForServer(serverId, setting, value) {
         throw new Error(`Invalid server setting: ${setting}`);
     }
 
-    const serverColumn = SERVER_COLUMN_ALIASES[settingPath] ?? settingPath;
+    const serverColumn = resolveServerColumn(settingPath);
     if (SERVER_COLUMNS.has(serverColumn)) {
         let databaseValue = value;
         if (BOOLEAN_SERVER_COLUMNS.has(serverColumn)) databaseValue = toDatabaseValue(value, "boolean");
@@ -554,6 +597,7 @@ export async function setServerSettingForServer(serverId, setting, value) {
             `UPDATE servers SET \`${serverColumn}\` = ? WHERE id = ?`,
             [databaseValue, id],
         );
+        await syncActiveServerConfig(id);
         return await getServerSettings(id);
     }
 
@@ -562,22 +606,26 @@ export async function setServerSettingForServer(serverId, setting, value) {
 
     const [type, column, valueType] = nested;
     const table = SETTING_TABLES[type];
+    const databaseValue = toDatabaseValue(value, valueType);
     await queryDatabase(
         `INSERT INTO \`${table}\` (id, serverId, \`${column}\`)
          VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE \`${column}\` = VALUES(\`${column}\`)`,
-        [settingRowId(id, type), id, toDatabaseValue(value, valueType)],
+        [settingRowId(id, type), id, databaseValue],
     );
 
+    await syncActiveServerConfig(
+        id,
+        settingUpdateObject(
+            settingPath,
+            fromDatabaseValue(databaseValue, valueType),
+        ),
+    );
     return await getServerSettings(id);
 }
 
 export async function setServerSetting(setting, value) {
     return await setServerSettingForServer(getActiveServerId(), setting, value);
-}
-
-export async function setActiveServerSetting(setting, value) {
-    return await setServerSetting(setting, value);
 }
 
 export async function setServerSettings(serverId, settings = {}) {
@@ -1230,7 +1278,7 @@ export function applyServerToConfig(config, server, settings = null) {
             info.instance.contact = mergeDefined(info.instance.contact, settings.instance.contact);
         }
         if (settings.discovery) info.discovery = mergeDefined(info.discovery, settings.discovery);
-        if (settings.registrationCodes?.length) {
+        if (Array.isArray(settings.registrationCodes)) {
             info.registration.accessCodes = Object.fromEntries(
                 settings.registrationCodes.map(row => [
                     row.code,

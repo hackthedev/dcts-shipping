@@ -74,11 +74,6 @@ export async function loadMembersFromDB() {
 
     for (const row of rows) {
         serverconfig.servermembers[row.id] = row;
-
-        // check if member is in default role
-        if (!serverconfig.serverroles["0"].members.includes(row.id)) {
-            serverconfig.serverroles["0"].members.push(row.id);
-        }
     }
 
     const sys = {

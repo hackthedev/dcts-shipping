@@ -4,7 +4,7 @@ import https from "https";
 import http from "http";
 import fs from "fs";
 import path from "path";
-import {Worker, isMainThread, parentPort, workerData} from "node:worker_threads";
+import {isMainThread, parentPort, workerData} from "node:worker_threads";
 import sanitizeHtml from "sanitize-html";
 
 import {io, listenToIO, loadSocketHandlers} from "./modules/functions/init/sockets.mjs";
@@ -19,7 +19,7 @@ import dSyncInbox from "@hackthedev/dsync-inbox"
 //import dSyncInbox from "/run/media/marcel/SSD/network-z-dev/dSyncInbox/index.mjs"
 import dSyncFiles from "@hackthedev/dsync-files";
 
-import Logger from "@hackthedev/terminal-logger"
+import Logger from "./modules/functions/logger.mjs";
 import dSyncSql from "@hackthedev/dsync-sql"
 import dSyncIPSec from "@hackthedev/dsync-ipsec"
 import dSync from "@hackthedev/dsync";
@@ -57,6 +57,7 @@ import {loadMembersFromDB} from "./modules/functions/mysql/helper.mjs";
 import {
     checkMigrations,
     migrateLegacySingleServer,
+    migrateWelcomeMessageDonateLink,
 } from "./modules/functions/migrations/helper.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {getCache, setCache} from "./modules/functions/ip-cache.mjs";
@@ -91,7 +92,6 @@ import {
 import {getMemberAccountById} from "./modules/functions/member.mjs";
 import {
     applyServerToConfig,
-    createServer,
     getActiveServerId,
     getServerEmojiDirectory,
     getServerRuntimeConfig,
@@ -99,6 +99,9 @@ import {
     getServerUploadDirectory,
     setActiveServer,
 } from "./modules/functions/servers.mjs";
+import {CaddyManager} from "./modules/functions/init/caddyManager.mjs";
+import {startManagementApi} from "./modules/functions/init/management.mjs";
+import {WorkerManager} from "./modules/functions/init/workerManager.mjs";
 
 
 // improved now
@@ -198,79 +201,90 @@ process.on("unhandledRejection", (reason) => {
     emitErrorToTestingClient(reason)
 });
 
+async function logStartupBanner() {
+    const magentaBlinkColor = Logger.colors.blink + Logger.colors.bright + Logger.colors.fgMagenta;
+
+    Logger.success("Welcome to DCTS");
+    Logger.success("Official website: https://dcts.community");
+    Logger.success("Checkout our subreddit at https://www.reddit.com/r/dcts/");
+    Logger.success("The Official Github Repo: https://github.com/hackthedev/dcts-shipping/");
+    Logger.space();
+    Logger.info("\u2665".repeat(48), magentaBlinkColor);
+    Logger.info("Support the project \u00bb https://ko-fi.com/shydevil", magentaBlinkColor);
+    Logger.info("\u2665".repeat(48), magentaBlinkColor);
+    Logger.space();
+    Logger.info("You're running version " + versionCode);
+
+    const latestVersion = await checkVersionUpdate();
+    if (latestVersion != null) {
+        Logger.space();
+        Logger.warn(
+            `New version ${latestVersion} is available!`,
+            Logger.colors.blink + Logger.colors.bright,
+        );
+        Logger.warn(
+            "Download \u00bb https://github.com/hackthedev/dcts-shipping/releases",
+            Logger.colors.blink + Logger.colors.bright,
+        );
+        Logger.space();
+    }
+}
+
 async function startDctssWorkers() {
     await setupDbConnection();
+    await logStartupBanner();
     await migrateLegacySingleServer(serverconfig);
+    await migrateWelcomeMessageDonateLink();
 
     const servers = await getServers();
-    const workers = new Map();
+    const workerManager = new WorkerManager({
+        workerUrl: new URL(import.meta.url),
+        args: nodeArgs,
+        baseConfig: serverconfig,
+    });
+    const caddyManager = new CaddyManager({
+        enabled: !skipCaddy(),
+    });
+
+    try {
+        await caddyManager.initialize(servers, serverconfig);
+    } catch (error) {
+        caddyManager.available = false;
+        Logger.error("Could not initialize Caddy management");
+        Logger.error(error);
+    }
+
+    if (nodeArgs.includes("--management-public")) {
+        Logger.warn("--management-public is ignored; use the management IP whitelist instead");
+    }
+    const managementApi = await startManagementApi({
+        workerManager,
+        caddyManager,
+        host: "127.0.0.1",
+    });
+    workerManager.setManagementApiUrl(managementApi.url);
+
+    Logger.info("Starting server(s)...", "", {highlight: false});
+    const startupResults = await workerManager.startAll(servers, {continueOnError: true});
+    const failedServers = startupResults.filter(result => result.ready !== true);
+    if (failedServers.length === 0) {
+        Logger.info("Done!");
+    } else {
+        Logger.warn(
+            `Startup finished with ${failedServers.length} server(s) not ready`,
+            "",
+            {highlight: false},
+        );
+    }
+
     let shuttingDown = false;
-
-    async function spawn(server) {
-        if (shuttingDown) return;
-        await createServer(server.id);
-        const serverConfig = await getServerRuntimeConfig(server.id, serverconfig);
-        const worker = new Worker(new URL(import.meta.url), {
-            workerData: {
-                server: {...server},
-                serverConfig,
-                args: [...nodeArgs],
-            },
-        });
-
-        workers.set(String(server.id), worker);
-        Logger.info(`Started worker for server ${server.id} on port ${server.port}`);
-
-        await new Promise((resolve, reject) => {
-            const timeout = setTimeout(
-                () => reject(new Error(`Worker for server ${server.id} did not become ready in time`)),
-                60_000,
-            );
-            const onExit = code => {
-                clearTimeout(timeout);
-                reject(new Error(`Worker for server ${server.id} exited before it became ready (code ${code})`));
-            };
-            worker.once("exit", onExit);
-
-            worker.on("message", message => {
-                if (message?.type === "worker-booted") {
-                    Logger.debug(`Worker bootstrap loaded for server ${message.serverId}`);
-                }
-                if (message?.type === "worker-ready") {
-                    clearTimeout(timeout);
-                    worker.off("exit", onExit);
-                    Logger.success(`Worker for server ${server.id} is ready`);
-                    resolve();
-                }
-            });
-
-            worker.on("error", error => {
-                clearTimeout(timeout);
-                worker.off("exit", onExit);
-                reject(error);
-            });
-        });
-
-        worker.on("exit", code => {
-            workers.delete(String(server.id));
-            if (shuttingDown) return;
-
-            Logger.warn(`Worker for server ${server.id} exited with code ${code}; restarting`);
-            setTimeout(() => spawn(server).catch(error => {
-                Logger.error(`Could not restart worker for server ${server.id}`);
-                Logger.error(error);
-            }), 1000);
-        });
-    }
-
-    for (const server of servers) {
-        await spawn(server);
-    }
-
     async function shutdown() {
         if (shuttingDown) return;
         shuttingDown = true;
-        await Promise.all([...workers.values()].map(worker => worker.terminate()));
+        await Promise.allSettled([
+            managementApi.close(),
+            workerManager.shutdown(),
+        ]);
         process.exit(0);
     }
 
@@ -283,7 +297,6 @@ async function startDctssWorkers() {
 async function initSocketHandlers() {
     Logger.debug("Loading socket handlers...");
     await loadSocketHandlers(path.join(__dirname, "modules/sockets"), io);
-    Logger.info("Done!")
 }
 
 async function initIPSec() {
@@ -518,34 +531,6 @@ export async function initDCTSServer() {
         process.exit(1)
     }
 
-    let magentaBlinkColor = Logger.colors.blink + Logger.colors.bright + Logger.colors.fgMagenta
-
-    Logger.success(`Welcome to DCTS`);
-    Logger.success(`Checkout our subreddit at https://www.reddit.com/r/dcts/`);
-    Logger.success(`The Official Github Repo: https://github.com/hackthedev/dcts-shipping/`);
-
-    Logger.space();
-    Logger.info(`♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥`, magentaBlinkColor);
-    Logger.info(`Support the project » https://ko-fi.com/shydevil`, magentaBlinkColor);
-    Logger.info(`♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥`, magentaBlinkColor);
-    Logger.space();
-    Logger.info(`You're running version ` + versionCode);
-
-    // Check if new Version exists
-    var checkVer = await checkVersionUpdate();
-    if (checkVer != null) {
-        Logger.space();
-        Logger.warn(
-            `New version ${checkVer} is available!`,
-            Logger.colors.blink + Logger.colors.bright,
-        );
-        Logger.warn(
-            `Download » https://github.com/hackthedev/dcts-shipping/releases`,
-            Logger.colors.blink + Logger.colors.bright,
-        );
-        Logger.space();
-    }
-
     // Ability to enter "commands" into the terminal window
     if (isMainThread) {
         process.stdin.resume();
@@ -573,35 +558,36 @@ export async function initDCTSServer() {
         })
     );
 
-    // check admin token and setup
-    if (serverconfig.serverroles["1111"]?.token?.length === 0) {
-        var adminToken = generateId(64);
+    // ensure every server has an administrator token and only log the useful values.
+    const activeServerId = getActiveServerId();
+    serverconfig.serverroles ??= {};
+    serverconfig.serverroles["1111"] ??= {
+        info: {
+            id: "1111",
+            name: "Administrator",
+            deletable: 0,
+            sortId: 3,
+            displaySeperate: 1,
+            hasRole: 1,
+        },
+        permissions: {administrator: 1},
+        members: [],
+        token: [],
+    };
+    const adminRole = serverconfig.serverroles["1111"];
+    adminRole.token = Array.isArray(adminRole.token)
+        ? adminRole.token.filter(Boolean)
+        : [];
+    if (adminRole.token.length === 0) {
+        adminRole.token.push(generateId(64));
         serverconfig.serverinfo.setup = 1;
-        serverconfig.serverroles["1111"].token.push(adminToken);
-        saveConfig(serverconfig);
+        await saveConfig(serverconfig);
+    }
 
+    for (const token of adminRole.token) {
         Logger.info(
-            `To obtain the admin role in your server, copy the following token.`,
+            `server ${activeServerId} (${serverconfig.serverinfo.name}) admin token: ${Logger.sensitive(token)}`,
         );
-        Logger.info(
-            `You can use it if prompted or if you right click on the server icon and press "Redeem Key"`,
-        );
-
-        Logger.info(`Server Admin Token:`);
-        Logger.info(adminToken);
-    } else if (serverconfig.serverroles["1111"].token.length > 0) {
-        Logger.info(
-            `To obtain the admin role in your server, copy the following token.`,
-        );
-        Logger.info(
-            `You can use it if prompted or if you right click on the server icon and press "Redeem Key"`,
-        );
-
-        Logger.info(`Available Server Admin Token(s):`);
-
-        serverconfig.serverroles["1111"].token.forEach((token) => {
-            if (token) Logger.info(token);
-        });
     }
 
     //initPaymentSystem(app)
@@ -1210,6 +1196,34 @@ async function copySetupWizardCustoms() {
 }
 
 if (!isMainThread) {
+    parentPort.on("message", async message => {
+        if (message?.type !== "reload-runtime-config") return;
+
+        try {
+            const freshConfig = await getServerRuntimeConfig(
+                getActiveServerId(),
+                serverconfig,
+            );
+            replaceServerConfig(freshConfig);
+            await loadMembersFromDB();
+            io?.emit("updateMemberList");
+            parentPort.postMessage({
+                type: "runtime-config-reloaded",
+                requestId: message.requestId,
+                serverId: getActiveServerId(),
+            });
+        } catch (error) {
+            Logger.error(`Could not reload runtime config for server ${getActiveServerId()}`);
+            Logger.error(error);
+            parentPort.postMessage({
+                type: "runtime-config-reload-failed",
+                requestId: message.requestId,
+                serverId: getActiveServerId(),
+                error: error?.message ?? String(error),
+            });
+        }
+    });
+
     setImmediate(async () => {
         try {
             await initWebserver();

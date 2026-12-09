@@ -14,6 +14,10 @@ export default (io) => (socket) => {
             else { // users wont get full role object access
                 let userRoles = copyObject(serverconfig.serverroles);
                 for(let roleId of Object.keys(userRoles)){
+                    if (!userRoles[roleId] || typeof userRoles[roleId] !== "object") {
+                        delete userRoles[roleId];
+                        continue;
+                    }
                     userRoles[roleId] = getRoleCastingObject(userRoles[roleId])
                 }
 

@@ -1,20 +1,37 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "fs";
-import { serverconfig } from "../../modules/functions/init/config.mjs";
+import {
+    saveConfig,
+    serverconfig,
+} from "../../modules/functions/init/config.mjs";
 import { debugmode } from "../../modules/functions/init/general.mjs";
+import { queryDatabase } from "../../modules/functions/mysql/mysql.mjs";
 import {
     ADMIN, MOD, NO_RESPONSE, USER,
     auth, emit, openSocket, removeFixtures, seedFixtures
 } from "../security/helpers.mjs";
+import {
+    getActiveServer,
+    getServer,
+    getServerSetting,
+    getServerSettingForServer,
+    setActiveServer,
+    setServerSetting,
+    setServerSettingForServer,
+} from "../../modules/functions/servers.mjs";
 import { waitUntil } from "./server-helpers.mjs";
 
-const MEDIA_KEYS = ["maxUploadStorage", "useCloudflareImageCDN", "cfAccountId", "cfAccountToken", "cfHash"];
+const MEDIA_KEYS = ["maxUploadStorageMb", "useCloudflareImageCDN", "cfAccountId", "cfAccountToken", "cfHash"];
 
 let socket;
 let saved;
 
 function info() {
     return serverconfig.serverinfo;
+}
+
+function maxUploadStorage() {
+    return info().maxUploadStorageMb ?? 1024;
 }
 
 function restoreKeys(target, snapshot, keys) {
@@ -59,6 +76,134 @@ afterAll(async () => {
     await removeFixtures();
 });
 
+describe("server setting helpers", () => {
+    async function withActiveServer(callback) {
+        const previous = getActiveServer();
+        setActiveServer(await getServer("0"));
+        try {
+            return await callback();
+        } finally {
+            setActiveServer(previous);
+        }
+    }
+
+    test("resolves serverinfo paths and database column names", async () => {
+        const expected = info().system.welcome.message;
+        const prefixed = await getServerSettingForServer(
+            "0",
+            "serverinfo.system.welcome.message",
+        );
+        const relative = await getServerSettingForServer(
+            "0",
+            "system.welcome.message",
+        );
+        const column = await getServerSettingForServer(
+            "0",
+            "welcomeMessageText",
+        );
+
+        expect([prefixed, relative, column]).toEqual([expected, expected, expected]);
+    });
+
+    test("accepts the same aliases when saving", async () => {
+        const expected = info().system.welcome.message;
+
+        await setServerSettingForServer(
+            "0",
+            "serverinfo.system.welcome.message",
+            expected,
+        );
+
+        expect(await getServerSettingForServer(
+            "0",
+            "serverinfo.system.welcome.message",
+        )).toBe(expected);
+    });
+
+    test("updates the active serverconfig when settings are read from the database", async () => {
+        await withActiveServer(async () => {
+            const [row] = await queryDatabase(
+                "SELECT maxUploadStorageMb FROM servers WHERE id = '0'",
+            );
+            const original = Number(row.maxUploadStorageMb);
+            const changed = original + 37;
+
+            try {
+                await queryDatabase(
+                    "UPDATE servers SET maxUploadStorageMb = ? WHERE id = '0'",
+                    [changed],
+                );
+                expect(info().maxUploadStorageMb).toBe(original);
+
+                expect(await getServerSetting(
+                    "serverinfo.maxUploadStorageMb",
+                )).toBe(changed);
+                expect(info().maxUploadStorageMb).toBe(changed);
+            } finally {
+                await queryDatabase(
+                    "UPDATE servers SET maxUploadStorageMb = ? WHERE id = '0'",
+                    [original],
+                );
+                await getServerSetting("serverinfo.maxUploadStorageMb");
+            }
+        });
+    });
+
+    test("setServerSetting writes the database and updates the active serverconfig", async () => {
+        await withActiveServer(async () => {
+            const [row] = await queryDatabase(
+                "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
+            );
+            const original = Boolean(row.blockTor);
+            const changed = !original;
+
+            try {
+                await setServerSetting(
+                    "serverinfo.moderation.ip.blockTor",
+                    changed,
+                );
+
+                const [stored] = await queryDatabase(
+                    "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
+                );
+                expect(Boolean(stored.blockTor)).toBe(changed);
+                expect(info().moderation.ip.blockTor).toBe(changed);
+            } finally {
+                await setServerSetting(
+                    "serverinfo.moderation.ip.blockTor",
+                    original,
+                );
+            }
+        });
+    });
+
+    test("saveConfig writes runtime changes to the database and updates the active config", async () => {
+        await withActiveServer(async () => {
+            const [row] = await queryDatabase(
+                "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
+            );
+            const original = Boolean(row.blockTor);
+            const changed = !original;
+            const configFile = fs.readFileSync("./configs/config.json", "utf8");
+
+            try {
+                info().moderation.ip.blockTor = changed;
+                await saveConfig(serverconfig);
+
+                const [stored] = await queryDatabase(
+                    "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
+                );
+                expect(Boolean(stored.blockTor)).toBe(changed);
+                expect(info().moderation.ip.blockTor).toBe(changed);
+                expect(fs.readFileSync("./configs/config.json", "utf8")).toBe(configFile);
+            } finally {
+                info().moderation.ip.blockTor = original;
+                await saveConfig(serverconfig);
+            }
+        });
+    });
+});
+
 describe("getServerInfo", () => {
     test("members get the public server info", async () => {
         const res = await emit(socket, "getServerInfo", auth(USER));
@@ -74,7 +219,7 @@ describe("getServerInfo", () => {
     test("members do not get the management fields", async () => {
         const res = await emit(socket, "getServerInfo", auth(USER));
 
-        for (const key of ["rateLimit", "dropInterval", "maxUploadStorage", "moderation", "login", "discovery", "sql", "livekit"]) {
+        for (const key of ["rateLimit", "dropInterval", "maxUploadStorage", "maxUploadStorageMb", "moderation", "login", "discovery", "sql", "livekit"]) {
             expect([key, key in res.serverinfo]).toEqual([key, false]);
         }
     });
@@ -84,7 +229,8 @@ describe("getServerInfo", () => {
 
         expect(res.serverinfo.rateLimit).toBe(info().rateLimit);
         expect(res.serverinfo.dropInterval).toBe(info().dropInterval);
-        expect(res.serverinfo.maxUploadStorage).toBe(info().maxUploadStorage);
+        expect(res.serverinfo.maxUploadStorage).toBe(maxUploadStorage());
+        expect(res.serverinfo.maxUploadStorageMb).toBe(maxUploadStorage());
         expect(res.serverinfo.moderation).toEqual(info().moderation);
         expect(res.serverinfo.registration).toEqual(info().registration);
         expect(res.serverinfo.discovery).toEqual(info().discovery);
@@ -247,7 +393,7 @@ describe("saveMediaSettings", () => {
         const res = await emit(socket, "saveMediaSettings", auth(ADMIN, settings));
 
         expect(res.type).toBe("success");
-        expect(info().maxUploadStorage).toBe(2048);
+        expect(info().maxUploadStorageMb).toBe(2048);
         expect(info().useCloudflareImageCDN).toBe(true);
         expect(info().cfAccountId).toBe("sec-account");
         expect(info().cfAccountToken).toBe("sec-token");
@@ -255,6 +401,7 @@ describe("saveMediaSettings", () => {
 
         const managed = await emit(socket, "getServerInfo", auth(ADMIN));
         expect(managed.serverinfo.maxUploadStorage).toBe(2048);
+        expect(managed.serverinfo.maxUploadStorageMb).toBe(2048);
     });
 });
 

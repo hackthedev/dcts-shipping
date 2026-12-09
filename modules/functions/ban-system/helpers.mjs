@@ -5,6 +5,7 @@ import {queryDatabase} from "../mysql/mysql.mjs";
 import DateTools from "@hackthedev/datetools";
 import {serverconfig} from "../init/config.mjs";
 import {signer} from "../init/general.mjs";
+import {getActiveServerId} from "../servers.mjs";
 
 export async function banIp(socket, durationTimestamp = -1) {
     let ip = getSocketIp(socket);
@@ -41,10 +42,18 @@ export async function addBan({
     if(publicKey) publicKey = signer.normalizePublicKey(publicKey)
 
     let result = await queryDatabase(
-        `INSERT INTO bans (memberId, issuerId, ip, publicKey, reason, until)
-               VALUES (?,?,?,?,?,?) 
+        `INSERT INTO bans (serverId, memberId, issuerId, ip, publicKey, reason, until)
+               VALUES (?,?,?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE issuerId=VALUES(issuerId), ip=VALUES(ip),publicKey=VALUES(publicKey), reason=VALUES(reason), until=VALUES(until)
-    `, [identifier, bannedBy, ip, publicKey, (reason).length === 0 ? null : reason, until])
+    `, [
+        getActiveServerId(),
+        identifier,
+        bannedBy,
+        ip,
+        publicKey,
+        (reason).length === 0 ? null : reason,
+        until,
+    ])
 
     return result?.affectedRows >= 0;
 }
@@ -55,8 +64,10 @@ export async function getBan(identifier = null){
 
     let normalized = signer.normalizePublicKey(identifier);
     let row = await queryDatabase(
-        `SELECT * FROM bans WHERE memberId = ? OR ip = ? OR publicKey = ?`,
-        [identifier, identifier, normalized]
+        `SELECT * FROM bans
+         WHERE serverId = ?
+           AND (memberId = ? OR ip = ? OR publicKey = ?)`,
+        [getActiveServerId(), identifier, identifier, normalized]
     )
 
     if(row?.length === 0) return null;
@@ -68,11 +79,11 @@ export async function isIdentifierBanned(identifier){
 }
 
 export async function getBans(timestamp = null){
-    let query = `SELECT * FROM bans ORDER BY created DESC LIMIT 50`
-    let params = []
+    let query = `SELECT * FROM bans WHERE serverId = ? ORDER BY created DESC LIMIT 50`
+    let params = [getActiveServerId()]
 
     if(timestamp){
-        query = `SELECT * FROM bans WHERE created <= ? ORDER BY created DESC LIMIT 50`
+        query = `SELECT * FROM bans WHERE serverId = ? AND created <= ? ORDER BY created DESC LIMIT 50`
         params.push(timestamp)
     }
 
@@ -92,8 +103,10 @@ export async function removeBan(identifier){
 
     if(ban){
         let result = await queryDatabase(
-            `DELETE FROM bans WHERE memberId = ? OR ip = ? OR publicKey = ?`,
-            [identifier, identifier, identifier]
+            `DELETE FROM bans
+             WHERE serverId = ?
+               AND (memberId = ? OR ip = ? OR publicKey = ?)`,
+            [getActiveServerId(), identifier, identifier, identifier]
         )
 
         if(result?.affectedRows >= 0){

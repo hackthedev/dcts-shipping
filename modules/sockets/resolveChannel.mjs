@@ -18,7 +18,9 @@ export default (io) => (socket) => {
                 let groupId = resolveGroupByChannelId(member.channelId);
                 let categoryId = resolveCategoryByChannelId(member.channelId);
 
-                let channelObject = getChannelCastingObject(serverconfig?.groups[groupId]?.channels?.categories[categoryId].channel[member?.channelId]);
+                let channelObject = getChannelCastingObject(
+                    serverconfig?.groups?.[groupId]?.channels?.categories?.[categoryId]?.channel?.[member?.channelId],
+                );
                 if(!channelObject){
                     return response({ type: "error", msg: "Channel not found" });
                 }

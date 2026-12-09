@@ -22,6 +22,9 @@ export const CHANNEL_OPEN = "9778";
 export const CHANNEL_PRIVATE = "9777";
 export const CHANNEL_VOICE = "9779";
 
+const TEST_GROUP_IDS = new Set(["7701", "7702", "7703", "7731", "7741", "7742"]);
+const TEST_CHANNEL_IDS = new Set([CHANNEL_OPEN, CHANNEL_PRIVATE, CHANNEL_VOICE]);
+
 const openSockets = [];
 let savedSortIds = null;
 let savedRateLimit = null;
@@ -80,10 +83,10 @@ export function seedFixtures() {
 export async function removeFixtures() {
     for (const socket of openSockets.splice(0)) socket.disconnect();
 
-    for (const member of MEMBERS) delete serverconfig.servermembers[member.id];
+    const ids = MEMBERS.map(member => member.id);
+    for (const id of ids) delete serverconfig.servermembers[id];
     for (const id of [ROLE_ADMIN, ROLE_MOD, ROLE_HELPER]) delete serverconfig.serverroles[id];
 
-    const ids = MEMBERS.map(member => member.id);
     for (const entry of Object.values(serverconfig.serverroles)) {
         entry.members = entry.members.filter(id => !ids.includes(id));
     }
@@ -92,15 +95,101 @@ export async function removeFixtures() {
         if (serverconfig.serverroles[id]) serverconfig.serverroles[id].info.sortId = sortId;
     }
 
-    const channels = serverconfig.groups["0"].channels.categories["0"].channel;
-    for (const id of [CHANNEL_OPEN, CHANNEL_PRIVATE, CHANNEL_VOICE]) delete channels[id];
+    for (const [groupId, group] of Object.entries(serverconfig.groups ?? {})) {
+        const categories = group?.channels?.categories ?? {};
+        const containsTestData = TEST_GROUP_IDS.has(String(groupId))
+            || String(group?.info?.name ?? "").startsWith("struct-")
+            || Object.values(categories).some(category =>
+                String(category?.info?.name ?? "").startsWith("struct-")
+                || Object.values(category?.channel ?? {}).some(channel =>
+                    String(channel?.name ?? "").startsWith("struct-"))
+            );
+
+        if (containsTestData) {
+            delete serverconfig.groups[groupId];
+            continue;
+        }
+
+        for (const category of Object.values(categories)) {
+            for (const channelId of TEST_CHANNEL_IDS) {
+                delete category?.channel?.[channelId];
+            }
+        }
+    }
 
     if (savedRateLimit !== null) serverconfig.serverinfo.rateLimit = savedRateLimit;
     await saveConfig(serverconfig);
     await new Promise(resolve => setTimeout(resolve, 250));
 
-    await queryDatabase(`DELETE FROM members WHERE id IN (?, ?, ?, ?)`, ids);
-    await queryDatabase(`DELETE FROM messages WHERE room IN (?, ?)`, [CHANNEL_OPEN, CHANNEL_PRIVATE]);
+    const memberPlaceholders = ids.map(() => "?").join(", ");
+    const channelPlaceholders = [...TEST_CHANNEL_IDS].map(() => "?").join(", ");
+
+    await queryDatabase(`DELETE FROM messages WHERE authorId IN (${memberPlaceholders})`, ids);
+    await queryDatabase(`DELETE FROM message_logs WHERE authorId IN (${memberPlaceholders})`, ids);
+    await queryDatabase(`DELETE FROM messages WHERE room IN (${channelPlaceholders})`, [...TEST_CHANNEL_IDS]);
+    await queryDatabase(`DELETE FROM bans WHERE memberId IN (${memberPlaceholders}) OR issuerId IN (${memberPlaceholders})`, [...ids, ...ids]);
+    await queryDatabase(`DELETE FROM mutes WHERE identifier IN (${memberPlaceholders}) OR issuerId IN (${memberPlaceholders})`, [...ids, ...ids]);
+    await queryDatabase("DELETE FROM auditlog WHERE text LIKE ? OR text LIKE ?", ["%members-test%", "%STRUCT-%"]);
+    await queryDatabase(`DELETE FROM members WHERE id IN (${memberPlaceholders})`, ids);
+
+    const channelIds = [...TEST_CHANNEL_IDS];
+    const groupIds = [...TEST_GROUP_IDS];
+    const dbChannelPlaceholders = channelIds.map(() => "?").join(", ");
+    const dbGroupPlaceholders = groupIds.map(() => "?").join(", ");
+
+    await queryDatabase(
+        `DELETE cp FROM channel_permissions cp
+         INNER JOIN channels c ON c.serverId = cp.serverId AND c.id = cp.channelId
+         WHERE c.name LIKE 'sec-%'
+            OR c.name LIKE 'struct-%'
+            OR cp.channelId IN (${dbChannelPlaceholders})`,
+        channelIds,
+    );
+    await queryDatabase(
+        `DELETE FROM channels
+         WHERE id IN (${dbChannelPlaceholders})
+            OR name LIKE 'sec-%'
+            OR name LIKE 'struct-%'`,
+        channelIds,
+    );
+    await queryDatabase(
+        `DELETE gp FROM group_permissions gp
+         INNER JOIN groups g ON g.serverId = gp.serverId AND g.id = gp.groupId
+         WHERE g.id IN (${dbGroupPlaceholders})
+            OR g.name LIKE 'sec-%'
+            OR g.name LIKE 'struct-%'`,
+        groupIds,
+    );
+    await queryDatabase(
+        `DELETE FROM categories
+         WHERE id IN (${dbGroupPlaceholders})
+            OR name LIKE 'struct-%'`,
+        groupIds,
+    );
+    await queryDatabase(
+        `DELETE FROM groups
+         WHERE id IN (${dbGroupPlaceholders})
+            OR name LIKE 'sec-%'
+            OR name LIKE 'struct-%'`,
+        groupIds,
+    );
+
+    await queryDatabase(
+        `DELETE rp FROM role_permissions rp
+         INNER JOIN roles r ON r.id = rp.roleId
+         WHERE r.name LIKE 'Sec %'`,
+    );
+    await queryDatabase(
+        `DELETE rm FROM role_members rm
+         INNER JOIN roles r ON r.serverId = rm.serverId AND r.id = CONCAT(r.serverId, ':', rm.roleId)
+         WHERE r.name LIKE 'Sec %'`,
+    );
+    await queryDatabase(
+        `DELETE rt FROM role_tokens rt
+         INNER JOIN roles r ON r.serverId = rt.serverId AND r.id = CONCAT(r.serverId, ':', rt.roleId)
+         WHERE r.name LIKE 'Sec %'`,
+    );
+    await queryDatabase("DELETE FROM roles WHERE name LIKE 'Sec %'", []);
 }
 
 export function baseUrl() {

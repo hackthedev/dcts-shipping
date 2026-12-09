@@ -11,7 +11,8 @@ export default (io) => (socket) => {
         ) {
             if (await hasPermission(member.id, "manageUploads")) {
                 try {
-                    serverconfig.serverinfo.maxUploadStorageMb = member.maxLocalUploadMb;
+                    const maxUploadStorage = member.maxLocalUploadMb ?? member.maxLocalUpload;
+                    serverconfig.serverinfo.maxUploadStorageMb = maxUploadStorage;
                     serverconfig.serverinfo.useCloudflareImageCDN = member.useCloudflare;
                     serverconfig.serverinfo.cfAccountId = member.cloudflareAccountId;
                     serverconfig.serverinfo.cfAccountToken = member.cloudflareAccountToken;

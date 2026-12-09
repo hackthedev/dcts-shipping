@@ -4,6 +4,7 @@ import https from "https";
 import http from "http";
 import fs from "fs";
 import path from "path";
+import {isMainThread, parentPort, workerData} from "node:worker_threads";
 import sanitizeHtml from "sanitize-html";
 
 import {io, listenToIO, loadSocketHandlers} from "./modules/functions/init/sockets.mjs";
@@ -18,7 +19,7 @@ import dSyncInbox from "@hackthedev/dsync-inbox"
 //import dSyncInbox from "/run/media/marcel/SSD/network-z-dev/dSyncInbox/index.mjs"
 import dSyncFiles from "@hackthedev/dsync-files";
 
-import Logger from "@hackthedev/terminal-logger"
+import Logger from "./modules/functions/logger.mjs";
 import dSyncSql from "@hackthedev/dsync-sql"
 import dSyncIPSec from "@hackthedev/dsync-ipsec"
 import dSync from "@hackthedev/dsync";
@@ -53,7 +54,11 @@ import {hasPermission} from "./modules/functions/chat/main.mjs";
 import {powVerifiedUsers,} from "./modules/sockets/pow.mjs";
 
 import {loadMembersFromDB} from "./modules/functions/mysql/helper.mjs";
-import {checkMigrations} from "./modules/functions/migrations/helper.mjs";
+import {
+    checkMigrations,
+    migrateLegacySingleServer,
+    migrateWelcomeMessageDonateLink,
+} from "./modules/functions/migrations/helper.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {getCache, setCache} from "./modules/functions/ip-cache.mjs";
 import {emitErrorToTestingClient} from "./modules/sockets/onErrorTesting.mjs";
@@ -67,7 +72,13 @@ import SetupWizard from "@hackthedev/setup-wizard";
 import express from "express";
 import {initLivekitEndpoints} from "./modules/sockets/routes/livekit.mjs";
 import {db, processDbEnvData, setupDbConnection} from "./modules/functions/init/database.mjs";
-import {initConfig, saveConfig, serverconfig, versionCode} from "./modules/functions/init/config.mjs";
+import {
+    initConfig,
+    replaceServerConfig,
+    saveConfig,
+    serverconfig,
+    versionCode,
+} from "./modules/functions/init/config.mjs";
 import dSyncWeb from "@hackthedev/dsync-web";
 import {app, getWebPort, initWebserver, installWebLibs, skipCaddy, starter} from "./modules/functions/init/web.mjs";
 import {
@@ -79,6 +90,18 @@ import {
 
 } from "./modules/functions/init/general.mjs";
 import {getMemberAccountById} from "./modules/functions/member.mjs";
+import {
+    applyServerToConfig,
+    getActiveServerId,
+    getServerEmojiDirectory,
+    getServerRuntimeConfig,
+    getServers,
+    getServerUploadDirectory,
+    setActiveServer,
+} from "./modules/functions/servers.mjs";
+import {CaddyManager} from "./modules/functions/init/caddyManager.mjs";
+import {startManagementApi} from "./modules/functions/init/management.mjs";
+import {WorkerManager} from "./modules/functions/init/workerManager.mjs";
 
 
 // improved now
@@ -100,10 +123,20 @@ export let useridFromSocket = [];
 export let typingMembers = [];
 export let ipsec;
 
-await initConfig();
+const workerServer = workerData?.server ?? null;
+if (workerServer) {
+    setActiveServer(workerServer);
+    parentPort?.postMessage({type: "worker-booted", serverId: workerServer.id});
+}
 
-// handle startup args
-let nodeArgs = process.argv;
+await initConfig();
+if (workerServer) {
+    if (workerData.serverConfig) replaceServerConfig(workerData.serverConfig);
+    else applyServerToConfig(serverconfig, workerServer, workerData.settings);
+}
+
+// handle startup args without mutating process.argv
+let nodeArgs = workerData?.args ?? process.argv.slice(2);
 
 // make it so that tests cant clear console
 if (process.env.NODE_ENV === "test") {
@@ -112,10 +145,6 @@ if (process.env.NODE_ENV === "test") {
     Logger.log = () => {
     };
 }
-
-// remove the first few arguments because fuck that lol
-nodeArgs.shift();
-nodeArgs.shift();
 
 // if we use pterodactyl we dont wanna clear the console
 // because otherwise debugging will be hell
@@ -143,7 +172,7 @@ checkServerDirectories();
 // check if config file exists
 checkFile("./plugins/settings.json", true, "{}");
 
-processDbEnvData();
+if (!workerServer) processDbEnvData();
 
 
 export let dsw = null;
@@ -151,6 +180,10 @@ export let dsw = null;
 export let syncer = null;
 export let inbox = null;
 export let files = new dSyncFiles();
+
+if (import.meta.main && isMainThread) {
+    await startDctssWorkers();
+}
 
 // Catch uncaught errors
 process.on("uncaughtException", function (err) {
@@ -168,10 +201,102 @@ process.on("unhandledRejection", (reason) => {
     emitErrorToTestingClient(reason)
 });
 
+async function logStartupBanner() {
+    const magentaBlinkColor = Logger.colors.blink + Logger.colors.bright + Logger.colors.fgMagenta;
+
+    Logger.success("Welcome to DCTS");
+    Logger.success("Official website: https://dcts.community");
+    Logger.success("Checkout our subreddit at https://www.reddit.com/r/dcts/");
+    Logger.success("The Official Github Repo: https://github.com/hackthedev/dcts-shipping/");
+    Logger.space();
+    Logger.info("\u2665".repeat(48), magentaBlinkColor);
+    Logger.info("Support the project \u00bb https://ko-fi.com/shydevil", magentaBlinkColor);
+    Logger.info("\u2665".repeat(48), magentaBlinkColor);
+    Logger.space();
+    Logger.info("You're running version " + versionCode);
+
+    const latestVersion = await checkVersionUpdate();
+    if (latestVersion != null) {
+        Logger.space();
+        Logger.warn(
+            `New version ${latestVersion} is available!`,
+            Logger.colors.blink + Logger.colors.bright,
+        );
+        Logger.warn(
+            "Download \u00bb https://github.com/hackthedev/dcts-shipping/releases",
+            Logger.colors.blink + Logger.colors.bright,
+        );
+        Logger.space();
+    }
+}
+
+async function startDctssWorkers() {
+    await setupDbConnection();
+    await logStartupBanner();
+    await migrateLegacySingleServer(serverconfig);
+    await migrateWelcomeMessageDonateLink();
+
+    const servers = await getServers();
+    const workerManager = new WorkerManager({
+        workerUrl: new URL(import.meta.url),
+        args: nodeArgs,
+        baseConfig: serverconfig,
+    });
+    const caddyManager = new CaddyManager({
+        enabled: !skipCaddy(),
+    });
+
+    try {
+        await caddyManager.initialize(servers, serverconfig);
+    } catch (error) {
+        caddyManager.available = false;
+        Logger.error("Could not initialize Caddy management");
+        Logger.error(error);
+    }
+
+    if (nodeArgs.includes("--management-public")) {
+        Logger.warn("--management-public is ignored; use the management IP whitelist instead");
+    }
+    const managementApi = await startManagementApi({
+        workerManager,
+        caddyManager,
+        host: "127.0.0.1",
+    });
+    workerManager.setManagementApiUrl(managementApi.url);
+
+    Logger.info("Starting server(s)...", "", {highlight: false});
+    const startupResults = await workerManager.startAll(servers, {continueOnError: true});
+    const failedServers = startupResults.filter(result => result.ready !== true);
+    if (failedServers.length === 0) {
+        Logger.info("Done!");
+    } else {
+        Logger.warn(
+            `Startup finished with ${failedServers.length} server(s) not ready`,
+            "",
+            {highlight: false},
+        );
+    }
+
+    let shuttingDown = false;
+    async function shutdown() {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        await Promise.allSettled([
+            managementApi.close(),
+            workerManager.shutdown(),
+        ]);
+        process.exit(0);
+    }
+
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+
+    await new Promise(() => {});
+}
+
 async function initSocketHandlers() {
     Logger.debug("Loading socket handlers...");
     await loadSocketHandlers(path.join(__dirname, "modules/sockets"), io);
-    Logger.info("Done!")
 }
 
 async function initIPSec() {
@@ -210,6 +335,8 @@ export async function initDCTSServer() {
 
     try {
         await setupDbConnection();
+        if (isMainThread) await migrateLegacySingleServer(serverconfig);
+        getServerEmojiDirectory(getActiveServerId());
 
         // load some data etc
         await loadMembersFromDB();
@@ -245,7 +372,7 @@ export async function initDCTSServer() {
         await files.registerFileUploadHandle({
             app: starter.app,
             urlPath: "/upload",
-            uploadPath: "./public/uploads",
+            uploadPath: getServerUploadDirectory(getActiveServerId()),
             limits: {
                 getCorsHeaders: async (req) => ({
                     "Access-Control-Allow-Origin": "*",
@@ -256,9 +383,9 @@ export async function initDCTSServer() {
                 getUploadPath: async (req) => {
                     let type = req.headers["x-upload-type"] ?? "upload";
 
-                    if (type === "emoji") return "./public/emojis";
+                    if (type === "emoji") return getServerEmojiDirectory(getActiveServerId());
 
-                    return "./public/uploads";
+                    return getServerUploadDirectory(getActiveServerId());
                 },
 
                 getMaxMB: async (req) => {
@@ -404,46 +531,20 @@ export async function initDCTSServer() {
         process.exit(1)
     }
 
-    let magentaBlinkColor = Logger.colors.blink + Logger.colors.bright + Logger.colors.fgMagenta
-
-    Logger.success(`Welcome to DCTS`);
-    Logger.success(`Checkout our subreddit at https://www.reddit.com/r/dcts/`);
-    Logger.success(`The Official Github Repo: https://github.com/hackthedev/dcts-shipping/`);
-
-    Logger.space();
-    Logger.info(`♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥`, magentaBlinkColor);
-    Logger.info(`Support the project » https://ko-fi.com/shydevil`, magentaBlinkColor);
-    Logger.info(`♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥♥`, magentaBlinkColor);
-    Logger.space();
-    Logger.info(`You're running version ` + versionCode);
-
-    // Check if new Version exists
-    var checkVer = await checkVersionUpdate();
-    if (checkVer != null) {
-        Logger.space();
-        Logger.warn(
-            `New version ${checkVer} is available!`,
-            Logger.colors.blink + Logger.colors.bright,
-        );
-        Logger.warn(
-            `Download » https://github.com/hackthedev/dcts-shipping/releases`,
-            Logger.colors.blink + Logger.colors.bright,
-        );
-        Logger.space();
-    }
-
     // Ability to enter "commands" into the terminal window
-    process.stdin.resume();
-    process.stdin.setEncoding("utf8");
+    if (isMainThread) {
+        process.stdin.resume();
+        process.stdin.setEncoding("utf8");
 
-    process.stdin.on("data", function (text) {
-        var data = text.trim();
+        process.stdin.on("data", function (text) {
+            var data = text.trim();
 
-        var args = data.split(" ");
-        var command = args[0];
+            var args = data.split(" ");
+            var command = args[0];
 
-        handleTerminalCommands(command, args);
-    });
+            handleTerminalCommands(command, args);
+        });
+    }
 
 
     await initIPSec();
@@ -457,35 +558,36 @@ export async function initDCTSServer() {
         })
     );
 
-    // check admin token and setup
-    if (serverconfig.serverroles["1111"]?.token?.length === 0) {
-        var adminToken = generateId(64);
+    // ensure every server has an administrator token and only log the useful values.
+    const activeServerId = getActiveServerId();
+    serverconfig.serverroles ??= {};
+    serverconfig.serverroles["1111"] ??= {
+        info: {
+            id: "1111",
+            name: "Administrator",
+            deletable: 0,
+            sortId: 3,
+            displaySeperate: 1,
+            hasRole: 1,
+        },
+        permissions: {administrator: 1},
+        members: [],
+        token: [],
+    };
+    const adminRole = serverconfig.serverroles["1111"];
+    adminRole.token = Array.isArray(adminRole.token)
+        ? adminRole.token.filter(Boolean)
+        : [];
+    if (adminRole.token.length === 0) {
+        adminRole.token.push(generateId(64));
         serverconfig.serverinfo.setup = 1;
-        serverconfig.serverroles["1111"].token.push(adminToken);
-        saveConfig(serverconfig);
+        await saveConfig(serverconfig);
+    }
 
+    for (const token of adminRole.token) {
         Logger.info(
-            `To obtain the admin role in your server, copy the following token.`,
+            `server ${activeServerId} (${serverconfig.serverinfo.name}) admin token: ${Logger.sensitive(token)}`,
         );
-        Logger.info(
-            `You can use it if prompted or if you right click on the server icon and press "Redeem Key"`,
-        );
-
-        Logger.info(`Server Admin Token:`);
-        Logger.info(adminToken);
-    } else if (serverconfig.serverroles["1111"].token.length > 0) {
-        Logger.info(
-            `To obtain the admin role in your server, copy the following token.`,
-        );
-        Logger.info(
-            `You can use it if prompted or if you right click on the server icon and press "Redeem Key"`,
-        );
-
-        Logger.info(`Available Server Admin Token(s):`);
-
-        serverconfig.serverroles["1111"].token.forEach((token) => {
-            if (token) Logger.info(token);
-        });
     }
 
     //initPaymentSystem(app)
@@ -1093,8 +1195,46 @@ async function copySetupWizardCustoms() {
     }
 }
 
-// something something deadlock
-if (import.meta.main) {
+if (!isMainThread) {
+    parentPort.on("message", async message => {
+        if (message?.type !== "reload-runtime-config") return;
+
+        try {
+            const freshConfig = await getServerRuntimeConfig(
+                getActiveServerId(),
+                serverconfig,
+            );
+            replaceServerConfig(freshConfig);
+            await loadMembersFromDB();
+            io?.emit("updateMemberList");
+            parentPort.postMessage({
+                type: "runtime-config-reloaded",
+                requestId: message.requestId,
+                serverId: getActiveServerId(),
+            });
+        } catch (error) {
+            Logger.error(`Could not reload runtime config for server ${getActiveServerId()}`);
+            Logger.error(error);
+            parentPort.postMessage({
+                type: "runtime-config-reload-failed",
+                requestId: message.requestId,
+                serverId: getActiveServerId(),
+                error: error?.message ?? String(error),
+            });
+        }
+    });
+
+    setImmediate(async () => {
+        try {
+            await initWebserver();
+            await initDCTSServer();
+            parentPort?.postMessage({type: "worker-ready", serverId: getActiveServerId()});
+        } catch (err) {
+            Logger.error(err);
+            process.exit(1);
+        }
+    });
+} else if (import.meta.main) {
     setImmediate(async () => {
         try {
             await initSetupWizard(!!skipSetup());

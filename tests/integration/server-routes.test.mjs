@@ -115,6 +115,43 @@ describe("GET /docs/list", () => {
     });
 });
 
+describe("Management web client", () => {
+    test("serves the management interface and API client", async () => {
+        const page = await request("/management/");
+        const html = await page.text();
+        const script = await request("/management/app.js");
+        const source = await script.text();
+
+        expect(page.status).toBe(200);
+        expect(page.headers.get("content-type")).toContain("text/html");
+        expect(html).toContain("<title>DCTS Management</title>");
+        expect(html).toMatch(/src="\/management\/api\.js\?v=[^"]+"/);
+        expect(html).toMatch(/src="\/management\/app\.js\?v=[^"]+"/);
+        expect(html).not.toContain('id="apiUrlInput"');
+        expect(html).toContain('id="apiTokenInput"');
+        expect(html).not.toContain('data-tab="roles"');
+        expect(html).not.toContain("brand-mark");
+
+        expect(script.status).toBe(200);
+        expect(script.headers.get("content-type")).toMatch(/javascript|ecmascript/);
+        expect(source).toContain("const state");
+        expect(source.toLowerCase()).not.toContain("json");
+
+        for (const file of [
+            "views-settings.js",
+            "views-overview.js",
+            "views-members.js",
+            "views-caddy.js",
+            "dialogs.js",
+            "main.js",
+        ]) {
+            expect(html).toMatch(new RegExp(`src="/management/${file.replace(".", "\\.")}\\?v=[^"]+"`));
+            const response = await request(`/management/${file}`);
+            expect(response.status).toBe(200);
+        }
+    });
+});
+
 describe("GET /badges/:type/:id", () => {
     test("returns the badges of a known id", async () => {
         hits = [];

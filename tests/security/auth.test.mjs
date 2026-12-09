@@ -83,6 +83,24 @@ describe("Member data exposure", () => {
         }
     });
 
+    test("getServerMembers only returns members of the current server", async () => {
+        const outsiderId = "299999999999";
+        serverconfig.servermembers[outsiderId] = {
+            id: outsiderId,
+            token: "9".repeat(48),
+            name: "Other Server Member",
+            loginName: "other_server_member",
+            onboarding: true,
+        };
+
+        try {
+            const result = await emit(socket, "getServerMembers", auth(USER));
+            expect(result[outsiderId]).toBeUndefined();
+        } finally {
+            delete serverconfig.servermembers[outsiderId];
+        }
+    });
+
     test("updateMember cannot change protected fields", async () => {
         const res = await emit(socket, "updateMember", auth(USER, {
             status: "updated status",

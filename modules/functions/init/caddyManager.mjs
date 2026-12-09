@@ -87,11 +87,12 @@ export class CaddyManager extends CaddySdk {
         }
 
         this.available = true;
-        const legacyConfig = await this.getConfig("dcts");
-        if (legacyConfig) {
-            await this.removeConfig("dcts");
-            this.logger.info("Removed the legacy shared DCTS Caddy route");
-        }
+
+        // DCTS owns the whole Caddyfile now. Reset it first so legacy
+        // listeners (like the old global :80 route) and any manual leftovers
+        // disappear before the current routes are written again.
+        await this.resetConfig();
+        this.logger.info("Caddyfile reset; DCTS now manages all Caddy routes");
 
         await this.#syncLiveKit(globalConfig, false);
         let configuredServers = 0;

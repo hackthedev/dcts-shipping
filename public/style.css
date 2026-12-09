@@ -1071,13 +1071,36 @@ li.info:hover {
 }
 
 .video-embed-controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 6px 8px;
-    background: rgba(0, 0, 0, 0.45);
+    padding: 14px 8px 6px 8px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
     font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+.video-embed-wrap:hover .video-embed-controls {
+    opacity: 0.8;
+    pointer-events: auto;
+}
+
+.video-embed-wrap .video-embed-controls:hover {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .video-embed-wrap .video-embed-controls {
+        opacity: 1;
+        pointer-events: auto;
+    }
 }
 
 .video-embed-controls button {

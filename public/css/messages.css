@@ -246,9 +246,11 @@
     align-content: center !important;
     align-items: center !important;
     align-self: start !important;
-    margin: auto auto auto 0 !important;
+    margin: auto auto 4px 0 !important;
 
     gap: 6px;
+    position: relative;
+    padding-left: 49px;
 }
 
 .message-container .row.reply * {
@@ -276,16 +278,12 @@
 }
 
 .message-container .row.reply .box {
-    display: flex;
-    flex-grow: 1;
+    position: absolute;
+    top: 50%;
+    bottom: 0;
+    left: 18px;
+    width: 25px;
     border-top-left-radius: 6px;
-
-    height: 12px;
-    min-width: 25px;
-    max-width: 25px;
-
-    margin-left: 18px;
-    margin-top: auto;
 }
 
 .message-container .username {

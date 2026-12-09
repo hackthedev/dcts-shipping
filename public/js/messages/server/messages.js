@@ -322,16 +322,6 @@ document.addEventListener("DOMContentLoaded", function () {
     )
 
     ContextMenu.registerClickEvent(
-        "video_click_event",
-        [
-            ".video-embed"
-        ],
-        async (data) => {
-            handleVideoClick(data.event, data.element)
-        }
-    )
-
-    ContextMenu.registerClickEvent(
         "message_reactions_toggler",
         [
             ".message-reaction-entry"

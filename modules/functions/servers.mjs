@@ -6,9 +6,11 @@ import {queryDatabase} from "./mysql/mysql.mjs";
 
 const SERVER_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const SETTING_ID_PATTERN = /^[a-zA-Z0-9_.-]+$/;
+
 export const DEFAULT_WELCOME_MESSAGE = `<h3>Welcome to the server!</h3>
 <p>We hope you'll like it here!</p>
 <p><a href="https://ko-fi.com/shydevil/tip" target="_blank">Donate &lt;3</a></p>`;
+
 const DEFAULT_UPLOAD_FILE_TYPES = {
     allowed: [
         "image/png",
@@ -29,6 +31,7 @@ const DEFAULT_UPLOAD_FILE_TYPES = {
         ".txt": "text/plain",
     },
 };
+
 const SETTING_TABLES = {
     ip: "server_settings_moderation_ip",
     ratelimit: "server_settings_moderation_ratelimit",
@@ -36,6 +39,7 @@ const SETTING_TABLES = {
     contact: "server_settings_contact",
     discovery: "server_settings_discovery",
 };
+
 const BOOLEAN_SERVER_COLUMNS = new Set([
     "registration_enabled",
     "reportsEnabled",
@@ -43,10 +47,12 @@ const BOOLEAN_SERVER_COLUMNS = new Set([
     "showMemberCountryCodes",
     "welcomeMessageEnabled",
 ]);
+
 const JSON_SERVER_COLUMNS = new Set([
     "slotsIpWhitelist",
     "uploadFileTypes",
 ]);
+
 const SERVER_COLUMNS = new Set([
     "name",
     "description",
@@ -85,6 +91,7 @@ const SERVER_COLUMNS = new Set([
     "welcomeMessageEnabled",
     "welcomeMessageText",
 ]);
+
 const SERVER_COLUMN_ALIASES = {
     banner: "banner_url",
     maxUploadStorage: "maxUploadStorageMb",
@@ -124,6 +131,7 @@ const SERVER_COLUMN_ALIASES = {
     "app.url.dcts": "url",
     "url": "url",
 };
+
 const NESTED_SETTING_COLUMNS = {
     "moderation.ip.urlWhitelist": ["ip", "urlWhitelist", "json"],
     "moderation.ip.companyDomainWhitelist": ["ip", "companyDomainWhitelist", "json"],
@@ -159,6 +167,7 @@ const NESTED_SETTING_COLUMNS = {
     "discovery.defaultStatus": ["discovery", "defaultStatus", "text"],
     "discovery.hosts": ["discovery", "hosts", "json"],
 };
+
 let activeServer = null;
 
 export function normalizeServerId(serverId) {
@@ -259,8 +268,9 @@ async function createSettingRows(serverId) {
     for (const type of Object.keys(SETTING_TABLES)) {
         await queryDatabase(
             `INSERT INTO \`${SETTING_TABLES[type]}\` (id, serverId)
-             VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE serverId = VALUES(serverId)`,
+             VALUES (?, ?) ON DUPLICATE KEY
+            UPDATE serverId =
+            VALUES (serverId)`,
             [settingRowId(serverId, type), serverId],
         );
     }
@@ -313,7 +323,8 @@ async function createServerRolesAndGroups(serverId) {
     for (const [roleId, role] of Object.entries(roles)) {
         const databaseRoleId = roleDatabaseId(serverId, roleId);
         await queryDatabase(
-            `INSERT IGNORE INTO roles
+            `INSERT
+            IGNORE INTO roles
                 (id, serverId, name, color, deletable, sortId, displaySeperate, hasRole)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [databaseRoleId, serverId, role.name, role.color, role.deletable,
@@ -321,68 +332,85 @@ async function createServerRolesAndGroups(serverId) {
         );
 
         for (const [permission, value] of Object.entries(role.permissions)) {
-        await queryDatabase(
-            `INSERT IGNORE INTO role_permissions (serverId, roleId, permission_name, permission_value)
+            await queryDatabase(
+                `INSERT
+                IGNORE INTO role_permissions (serverId, roleId, permission_name, permission_value)
              VALUES (?, ?, ?, ?)`,
-            [serverId, databaseRoleId, permission, JSON.stringify(value)],
-        );
+                [serverId, databaseRoleId, permission, JSON.stringify(value)],
+            );
         }
     }
 
-    await queryDatabase(
-        `INSERT IGNORE INTO groups (id, serverId, name, icon, banner, isDeletable, sortId, access)
-         VALUES ('0', ?, 'Home', '/img/default_icon.png', '/img/default_banner.png', 1, 2, '[]')`,
-        [serverId],
-    );
-    await queryDatabase(
-        `INSERT IGNORE INTO categories (id, serverId, groupId, name, sortId)
-         VALUES ('0', ?, '0', 'General', 2)`,
-        [serverId],
-    );
-    await queryDatabase(
-        `INSERT IGNORE INTO channels
-            (id, serverId, groupId, categoryId, name, type, description, sortId, msgCount)
-         VALUES ('0', ?, '0', '0', 'chat', 'text', '', 0, 0)`,
+    const existingGroups = await queryDatabase(
+        "SELECT id FROM groups WHERE serverId = ? LIMIT 1",
         [serverId],
     );
 
-    for (const [permission, value] of Object.entries({
-        viewGroup: 1,
-        sendMessages: 1,
-        readMessages: 1,
-    })) {
+    if (existingGroups.length === 0) {
         await queryDatabase(
-            `INSERT IGNORE INTO group_permissions
-                (serverId, groupId, roleId, permission_name, permission_value)
-             VALUES (?, '0', '0', ?, ?)`,
-            [serverId, permission, JSON.stringify(value)],
+            `INSERT
+            IGNORE INTO groups (id, serverId, name, icon, banner, isDeletable, sortId, access)
+             VALUES ('0', ?, 'Home', '/img/default_icon.png', '/img/default_banner.png', 1, 2, '[]')`,
+            [serverId],
         );
-    }
-    for (const [permission, value] of Object.entries({
-        readMessages: 1,
-        sendMessages: 1,
-        viewChannel: 1,
-        viewChannelHistory: 1,
-    })) {
+
         await queryDatabase(
-            `INSERT IGNORE INTO channel_permissions
-                (serverId, channelId, roleId, permission_name, permission_value)
-             VALUES (?, '0', '0', ?, ?)`,
-            [serverId, permission, JSON.stringify(value)],
+            `INSERT
+            IGNORE INTO categories (id, serverId, groupId, name, sortId)
+             VALUES ('0', ?, '0', 'General', 2)`,
+            [serverId],
         );
+
+        await queryDatabase(
+            `INSERT
+            IGNORE INTO channels
+                (id, serverId, groupId, categoryId, name, type, description, sortId, msgCount)
+             VALUES ('0', ?, '0', '0', 'chat', 'text', '', 0, 0)`,
+            [serverId],
+        );
+
+        for (const [permission, value] of Object.entries({
+            viewGroup: 1,
+            sendMessages: 1,
+            readMessages: 1,
+        })) {
+            await queryDatabase(
+                `INSERT
+                IGNORE INTO group_permissions
+                    (serverId, groupId, roleId, permission_name, permission_value)
+                 VALUES (?, '0', '0', ?, ?)`,
+                [serverId, permission, JSON.stringify(value)],
+            );
+        }
+        for (const [permission, value] of Object.entries({
+            readMessages: 1,
+            sendMessages: 1,
+            viewChannel: 1,
+            viewChannelHistory: 1,
+        })) {
+            await queryDatabase(
+                `INSERT
+                IGNORE INTO channel_permissions
+                    (serverId, channelId, roleId, permission_name, permission_value)
+                 VALUES (?, '0', '0', ?, ?)`,
+                [serverId, permission, JSON.stringify(value)],
+            );
+        }
     }
 
     const existingAdminTokens = await queryDatabase(
         "SELECT token FROM role_tokens WHERE serverId = ? AND roleId = '1111' LIMIT 1",
         [serverId],
     );
+
     if (existingAdminTokens.length === 0) {
         const adminToken = Array.from(
             crypto.randomBytes(64),
             byte => String(byte % 10),
         ).join("");
         await queryDatabase(
-            `INSERT IGNORE INTO role_tokens (serverId, roleId, token) VALUES (?, '1111', ?)`,
+            `INSERT
+            IGNORE INTO role_tokens (serverId, roleId, token) VALUES (?, '1111', ?)`,
             [serverId, adminToken],
         );
     }
@@ -483,7 +511,9 @@ export async function getServerSettings(serverId = getActiveServerId()) {
 
     for (const [type, table] of Object.entries(SETTING_TABLES)) {
         const rows = await queryDatabase(
-            `SELECT * FROM \`${table}\` WHERE serverId = ? LIMIT 1`,
+            `SELECT *
+             FROM \`${table}\`
+             WHERE serverId = ? LIMIT 1`,
             [id],
         );
         const row = cleanRow(rows[0]);
@@ -563,8 +593,7 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
     const rows = await queryDatabase(
         `SELECT ${mysql.escapeId(column)}
          FROM ${mysql.escapeId(table)}
-         WHERE serverId = ?
-         LIMIT 1`,
+         WHERE serverId = ? LIMIT 1`,
         [id],
     );
     if (rows.length === 0 || rows[0][column] === undefined) return fallback;
@@ -594,7 +623,9 @@ export async function setServerSettingForServer(serverId, setting, value) {
         else if (JSON_SERVER_COLUMNS.has(serverColumn)) databaseValue = toDatabaseValue(value, "json");
 
         await queryDatabase(
-            `UPDATE servers SET \`${serverColumn}\` = ? WHERE id = ?`,
+            `UPDATE servers
+             SET \`${serverColumn}\` = ?
+             WHERE id = ?`,
             [databaseValue, id],
         );
         await syncActiveServerConfig(id);
@@ -609,8 +640,9 @@ export async function setServerSettingForServer(serverId, setting, value) {
     const databaseValue = toDatabaseValue(value, valueType);
     await queryDatabase(
         `INSERT INTO \`${table}\` (id, serverId, \`${column}\`)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE \`${column}\` = VALUES(\`${column}\`)`,
+         VALUES (?, ?, ?) ON DUPLICATE KEY
+        UPDATE \`${column}\` =
+        VALUES (\`${column}\`)`,
         [settingRowId(id, type), id, databaseValue],
     );
 
@@ -858,9 +890,9 @@ async function upsertConnectionRow(connection, table, row) {
         .join(", ");
     await connection.query(
         `INSERT INTO \`${table}\`
-            (${columns.map(column => mysql.escapeId(column)).join(", ")})
-         VALUES (${columns.map(() => "?").join(", ")})
-         ON DUPLICATE KEY UPDATE ${updates}`,
+             (${columns.map(column => mysql.escapeId(column)).join(", ")})
+         VALUES (${columns.map(() => "?").join(", ")}) ON DUPLICATE KEY
+        UPDATE ${updates}`,
         columns.map(column => row[column]),
     );
 }
@@ -982,7 +1014,8 @@ async function saveRuntimeSettings(connection, config, serverId) {
 
 async function saveRuntimeRoles(connection, config, serverId) {
     await connection.query(
-        `DELETE rp FROM role_permissions rp
+        `DELETE
+        rp FROM role_permissions rp
          WHERE rp.serverId = ?`,
         [serverId],
     );

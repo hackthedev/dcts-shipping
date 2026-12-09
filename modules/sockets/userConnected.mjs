@@ -175,7 +175,9 @@ export default (io) => (socket) => {
         // get ip info
         let ipInfo = await getMemberIpInfo(socket);
         if (ipInfo?.error) Logger.debug(ipInfo.error);
-        if (ipInfo?.location?.country_code) member.country_code = ipInfo.location.country_code;
+        let lookedUpCountryCode = ipInfo?.location?.country_code ?? null;
+        if (lookedUpCountryCode) member.country_code = lookedUpCountryCode;
+        else delete member.country_code;
 
         // for existing member
         if (member?.id) member.id = normalizeVar(stripHTML(member.id));
@@ -341,7 +343,8 @@ export default (io) => (socket) => {
             Logger.debug(`Member id is ${member.id}`);
             updateMember({
                 id: member.id,
-                lastOnline: new Date().getTime()
+                lastOnline: new Date().getTime(),
+                ...(lookedUpCountryCode ? {country_code: lookedUpCountryCode} : {})
             })
 
             socket.memberId = member.id;

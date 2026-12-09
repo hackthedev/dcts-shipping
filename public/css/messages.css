@@ -261,7 +261,7 @@
     justify-content: start;
     align-content: center;
     align-items: center;
-    align-self: start;
+    align-self: center;
 
     flex-grow: 1;
 
@@ -272,7 +272,7 @@
     white-space: nowrap;
     word-break: keep-all;
     font-style: italic;
-    margin: auto auto 4px auto;
+    margin: 0;
 }
 
 .message-container .row.reply .box {
@@ -306,7 +306,6 @@
 }
 
 .message-container .row.reply .username {
-    margin-top: 2px;
     font-size: 12px;
     white-space: nowrap;
 }

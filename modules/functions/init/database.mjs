@@ -646,10 +646,6 @@ export async function setupDbConnection() {
                         }
                     })}'`
                 },
-                {name: "useCloudflareImageCDN", type: `int NOT NULL DEFAULT 0`},
-                {name: "cfAccountId", type: `varchar(500) DEFAULT NULL`},
-                {name: "cfAccountToken", type: `varchar(500) DEFAULT NULL`},
-                {name: "cfHash", type: `varchar(500) DEFAULT NULL`},
                 // left for legacy, will be reworked to be fully dynamic
                 {name: "rateLimit", type: "int NOT NULL DEFAULT '512'"},
                 {name: "dropInterval", type: "int NOT NULL DEFAULT '5'"},

@@ -63,10 +63,6 @@ const SERVER_SETTING_ALIASES = {
     "serverinfo.messageLoadLimit": "messageLoadLimit",
     "serverinfo.reports.enabled": "reportsEnabled",
     "serverinfo.uploadFileTypes": "uploadFileTypes",
-    "serverinfo.useCloudflareImageCDN": "useCloudflareImageCDN",
-    "serverinfo.cfAccountId": "cfAccountId",
-    "serverinfo.cfAccountToken": "cfAccountToken",
-    "serverinfo.cfHash": "cfHash",
     "serverinfo.rateLimit": "rateLimit",
     "serverinfo.dropInterval": "dropInterval",
     "serverinfo.defaultTheme": "defaultTheme",
@@ -102,10 +98,6 @@ const PATCHABLE_SERVER_SETTINGS = new Set([
     "messageLoadLimit",
     "reportsEnabled",
     "uploadFileTypes",
-    "useCloudflareImageCDN",
-    "cfAccountId",
-    "cfAccountToken",
-    "cfHash",
     "rateLimit",
     "dropInterval",
     "defaultTheme",
@@ -505,7 +497,6 @@ function normalizeServerSetting(key, value) {
     if ([
         "registration_enabled",
         "reportsEnabled",
-        "useCloudflareImageCDN",
         "showMemberCountryCodes",
         "welcomeMessageEnabled",
     ].includes(setting)) {
@@ -537,7 +528,7 @@ function normalizeServerSetting(key, value) {
     if (["description", "homeTitle", "homeSubtitle"].includes(setting)) {
         return [setting, normalizeLimitedText(value, setting, 500)];
     }
-    if (["icon", "banner_url", "cfAccountId", "cfHash", "cfAccountToken"].includes(setting)) {
+    if (["icon", "banner_url"].includes(setting)) {
         return [setting, normalizeLimitedText(value, setting, 100_000)];
     }
     if (setting === "defaultChannel" || setting === "defaultTheme") {

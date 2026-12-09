@@ -183,9 +183,6 @@ function renderSettings() {
             createElement("div", {className: "toggle-card"},
                 checkbox("showMemberCountryCodes", "Show member country codes", booleanSetting(server.showMemberCountryCodes)),
             ),
-            createElement("div", {className: "toggle-card"},
-                checkbox("useCloudflareImageCDN", "Use Cloudflare image CDN", booleanSetting(server.useCloudflareImageCDN)),
-            ),
         ),
     );
 
@@ -273,7 +270,6 @@ const BOOLEAN_FIELDS = new Set([
     "reportsEnabled",
     "welcomeMessageEnabled",
     "showMemberCountryCodes",
-    "useCloudflareImageCDN",
 ]);
 
 function buildSettingsPatch(form) {

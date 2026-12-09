@@ -43,7 +43,6 @@ const SETTING_TABLES = {
 const BOOLEAN_SERVER_COLUMNS = new Set([
     "registration_enabled",
     "reportsEnabled",
-    "useCloudflareImageCDN",
     "showMemberCountryCodes",
     "welcomeMessageEnabled",
 ]);
@@ -79,10 +78,6 @@ const SERVER_COLUMNS = new Set([
     "messageLoadLimit",
     "reportsEnabled",
     "uploadFileTypes",
-    "useCloudflareImageCDN",
-    "cfAccountId",
-    "cfAccountToken",
-    "cfHash",
     "rateLimit",
     "dropInterval",
     "defaultTheme",
@@ -469,10 +464,6 @@ export async function createServer(serverId = "0", data = {}) {
         messageLoadLimit: Number(data.messageLoadLimit ?? 50),
         reportsEnabled: data.reportsEnabled ?? 1,
         uploadFileTypes: JSON.stringify(data.uploadFileTypes ?? DEFAULT_UPLOAD_FILE_TYPES),
-        useCloudflareImageCDN: data.useCloudflareImageCDN ?? 0,
-        cfAccountId: data.cfAccountId ?? null,
-        cfAccountToken: data.cfAccountToken ?? null,
-        cfHash: data.cfHash ?? null,
         rateLimit: Number(data.rateLimit ?? 512),
         dropInterval: Number(data.dropInterval ?? 5),
         defaultTheme: data.defaultTheme ?? "default",
@@ -925,10 +916,6 @@ async function saveRuntimeServerRow(connection, config, serverId) {
         messageLoadLimit: Number(info.messageLoadLimit) || 50,
         reportsEnabled: databaseBoolean(info.reports?.enabled),
         uploadFileTypes: JSON.stringify(info.uploadFileTypes ?? {}),
-        useCloudflareImageCDN: databaseBoolean(info.useCloudflareImageCDN),
-        cfAccountId: info.cfAccountId ?? null,
-        cfAccountToken: info.cfAccountToken ?? null,
-        cfHash: info.cfHash ?? null,
         rateLimit: Number(info.rateLimit) || 512,
         dropInterval: Number(info.dropInterval) || 5,
         defaultTheme: info.defaultTheme ?? "default",
@@ -1265,12 +1252,6 @@ export function applyServerToConfig(config, server, settings = null) {
             || server.registration_enabled === "1";
     }
     info.uploadFileTypes = parseJson(server.uploadFileTypes, info.uploadFileTypes);
-    info.useCloudflareImageCDN = server.useCloudflareImageCDN === true
-        || server.useCloudflareImageCDN === 1
-        || server.useCloudflareImageCDN === "1";
-    setIfPresent(info, "cfAccountId", server.cfAccountId);
-    setIfPresent(info, "cfAccountToken", server.cfAccountToken);
-    setIfPresent(info, "cfHash", server.cfHash);
 
     info.system ??= {};
     info.system.members ??= {};

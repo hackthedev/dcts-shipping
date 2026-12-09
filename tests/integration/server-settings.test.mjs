@@ -21,7 +21,7 @@ import {
 } from "../../modules/functions/servers.mjs";
 import { waitUntil } from "./server-helpers.mjs";
 
-const MEDIA_KEYS = ["maxUploadStorageMb", "useCloudflareImageCDN", "cfAccountId", "cfAccountToken", "cfHash"];
+const MEDIA_KEYS = ["maxUploadStorageMb"];
 
 let socket;
 let saved;
@@ -371,11 +371,7 @@ describe("updateServerName and updateServerDesc", () => {
 
 describe("saveMediaSettings", () => {
     const settings = {
-        maxLocalUpload: 2048,
-        useCloudflare: true,
-        cloudflareAccountId: "sec-account",
-        cloudflareAccountToken: "sec-token",
-        cloudflareHash: "sec-hash"
+        maxLocalUpload: 2048
     };
 
     test("members without manageUploads are rejected", async () => {
@@ -394,10 +390,6 @@ describe("saveMediaSettings", () => {
 
         expect(res.type).toBe("success");
         expect(info().maxUploadStorageMb).toBe(2048);
-        expect(info().useCloudflareImageCDN).toBe(true);
-        expect(info().cfAccountId).toBe("sec-account");
-        expect(info().cfAccountToken).toBe("sec-token");
-        expect(info().cfHash).toBe("sec-hash");
 
         const managed = await emit(socket, "getServerInfo", auth(ADMIN));
         expect(managed.serverinfo.maxUploadStorage).toBe(2048);

@@ -54,6 +54,7 @@ export async function checkConfigAdditions() {
     checkObjectKeys(serverconfig, "serverinfo.sql.database", "dcts")
     checkObjectKeys(serverconfig, "serverinfo.sql.connectionLimit", 10)
 
+    checkObjectKeys(serverconfig, "serverinfo.registration.enabled", true)
     checkObjectKeys(serverconfig, "serverinfo.reports.enabled", true)
 
     checkObjectKeys(serverconfig, "serverinfo.ssl.enabled", false)

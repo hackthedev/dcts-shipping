@@ -110,7 +110,7 @@ export async function checkHostDiscovery(address, forceSync = false){
         }
     }
     catch(error){
-        Logger.warn(`Error while trying to discover host ${extractHost(address)} (${address}`)
-        Logger.warn(error);
+        Logger.debug(`Error while trying to discover host ${extractHost(address)} (${address}`)
+        Logger.debug(error);
     }
 }

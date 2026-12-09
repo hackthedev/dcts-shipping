@@ -43,6 +43,7 @@ export async function checkConfigAdditions() {
     checkObjectKeys(serverconfig, "serverinfo.livekit.key", "dev")
     checkObjectKeys(serverconfig, "serverinfo.livekit.secret", "testing")
     checkObjectKeys(serverconfig, "serverinfo.livekit.url", "localhost:7880")
+    checkObjectKeys(serverconfig, "serverinfo.app.url.dcts", "chat.example.com")
     checkObjectKeys(serverconfig, "serverinfo.app.url.livekit", "livekit.example.com")
 
     checkObjectKeys(serverconfig, "serverinfo.sql.enabled", false)

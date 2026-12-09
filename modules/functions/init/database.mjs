@@ -35,6 +35,40 @@ class DctsSql extends dSyncSql {
     }
 }
 
+async function waitForDatabaseServer(config, timeout = DATABASE_CONNECT_TIMEOUT) {
+    const startedAt = Date.now();
+    let lastError = null;
+    const address = `${config.host}:${config.port}`;
+
+    while (Date.now() - startedAt < timeout) {
+        let connection = null;
+        try {
+            connection = await mysql.createConnection({
+                host: config.host,
+                port: config.port,
+                user: config.username,
+                password: config.password,
+                connectTimeout: Math.min(5_000, timeout),
+            });
+            await connection.ping();
+            Logger.debug(`database server "${address}" connected`);
+            return;
+        } catch (error) {
+            lastError = error;
+            Logger.debug(`database server "${address}" not ready, retrying`);
+        } finally {
+            await connection?.end().catch(() => {});
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+    }
+
+    const message = `could not connect to database server "${address}" after ${timeout / 1_000} seconds`;
+    Logger.error(message);
+    if (lastError) Logger.error(lastError);
+    throw new Error(message);
+}
+
 async function waitForDatabaseConnection(database, timeout = DATABASE_CONNECT_TIMEOUT) {
     const startedAt = Date.now();
     let lastError = null;
@@ -293,6 +327,8 @@ export async function waitForTable(table, interval = 1000) {
 
 export async function setupDbConnection() {
     // init database connection
+    await waitForDatabaseServer(serverconfig.serverinfo.sql);
+
     db = new DctsSql({
         host: serverconfig.serverinfo.sql.host,
         port: serverconfig.serverinfo.sql.port,

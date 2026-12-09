@@ -143,8 +143,8 @@ sudo docker restart dcts  ## apply update
 ```
 
 >[!CAUTION]
->If you decide to rebuild or recreate the docker container you will loose all your data!
->The container is running the MariaDB database for DCTS as well as livekit!
+>The MariaDB data is stored in the `dcts_mariadb` Docker volume and survives container updates.
+>It will still be deleted if you explicitly remove the volume, for example with `docker compose down -v`.
 
 ------
 

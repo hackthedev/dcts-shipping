@@ -17,9 +17,11 @@ const IGNORED_DOMAINS = new Set([
 ]);
 
 export function validateCaddyDomain(value) {
-    const domain = String(value ?? "").trim().toLowerCase();
+    const raw = String(value ?? "").trim().toLowerCase();
+    if (IGNORED_DOMAINS.has(raw)) return raw;
+    const domain = raw.replace(/:\d+$/, "");
     if (IGNORED_DOMAINS.has(domain)) return domain;
-    if (domain.includes("://") || /[\s/{}]/.test(domain)) {
+    if (raw.includes("://") || /[\s/{}]/.test(raw)) {
         throw new Error("Invalid Caddy domain");
     }
     if (!DOMAIN_PATTERN.test(domain)) {

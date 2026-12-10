@@ -88,9 +88,7 @@ export class CaddyManager extends CaddySdk {
 
         this.available = true;
 
-        // DCTS owns the whole Caddyfile now. Reset it first so legacy
-        // listeners (like the old global :80 route) and any manual leftovers
-        // disappear before the current routes are written again.
+        // clear entire caddyfile config
         await this.resetConfig();
         this.logger.info("Caddyfile reset; DCTS now manages all Caddy routes");
 

@@ -1,2 +1,4 @@
-import Logger from "@hackthedev/terminal-logger"
-export default Logger; // lol
+import Logger, {highlightLogGroups} from "@hackthedev/terminal-logger";
+
+export {highlightLogGroups};
+export default Logger;

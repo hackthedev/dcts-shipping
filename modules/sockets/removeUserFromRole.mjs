@@ -22,12 +22,22 @@ export default (io) => (socket) => {
                 let hasPerms = await hasPermission(member.id, "manageMembers")
 
 
-                // If user is not a admin they cant assign roles that are higher
-                if ((executer.info.sortId >= target.info.sortId)) {
-                    if (!hasPerms) {
-                        response({ type: "error", msg: "You cant remove roles that are higher or equal then yours" });
-                        return;
-                    }
+                let isAdmin = await hasPermission(member.id, "administrator")
+                let targetRole = serverconfig.serverroles[member.role];
+
+                if (!hasPerms) {
+                    response({ type: "error", msg: "denied" });
+                    return;
+                }
+
+                if (!targetRole) {
+                    response({ type: "error", msg: "Role not found" });
+                    return;
+                }
+
+                if (!isAdmin && (executer.info.sortId <= targetRole.info.sortId || executer.info.sortId <= target.info.sortId)) {
+                    response({ type: "error", msg: "You cant remove roles that are higher or equal then yours" });
+                    return;
                 }
                 // Default Roles
                 if (serverconfig.serverroles[member.role].info.id == 0 || serverconfig.serverroles[member.role] == 1) {

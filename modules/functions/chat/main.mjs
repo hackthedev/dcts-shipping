@@ -15,6 +15,7 @@ import {getBan} from "../ban-system/helpers.mjs";
 import {saveConfig, serverconfig} from "../init/config.mjs";
 import {signer} from "../init/general.mjs";
 import {getMemberAccountById} from "../member.mjs";
+import {resolveClientIp} from "../network.mjs";
 
 export async function getMemberLastOnline(memberId) {
     if (!memberId || !serverconfig.servermembers[memberId]) {
@@ -67,8 +68,9 @@ export async function hasPermission(userId, permissions, channelOrGroupId = null
     const permsToCheck = Array.isArray(permissions) ? permissions : [permissions];
 
     if (permsToCheck.length > 1) {
-        if (mode === "all") return permsToCheck.every(async p => await hasPermission(userId, p, channelOrGroupId));
-        return permsToCheck.some(async p => await hasPermission(userId, p, channelOrGroupId));
+        const results = await Promise.all(permsToCheck.map(p => hasPermission(userId, p, channelOrGroupId)));
+        if (mode === "all") return results.every(result => result === true);
+        return results.some(result => result === true);
     }
 
     const perm = permsToCheck[0];
@@ -223,6 +225,7 @@ export function resolveRolesByUserId(id) {
 
     for (const role of roles) {
         const roleConfig = serverconfig.serverroles[role];
+        if (!roleConfig || !Array.isArray(roleConfig.members)) continue;
         if (roleConfig.members.includes(id) && !userRoles.includes(role)) {
             userRoles.push(role); // Add role if user is a member and not already included
         }
@@ -293,11 +296,13 @@ export async function hasVerifiedKey(id){
 export async function getMemberProfile(id) {
 
     if(serverconfig.servermembers[id]){
-        let roles = Object.keys(serverconfig.serverroles).map(role => ({
-            id: role,
-            ...serverconfig.serverroles[role].info,
-            members: serverconfig.serverroles[role].members
-        }));
+        let roles = Object.entries(serverconfig.serverroles)
+            .filter(([, role]) => role && typeof role === "object")
+            .map(([roleId, role]) => ({
+                id: roleId,
+                ...role.info,
+                members: role.members ?? [],
+            }));
 
         roles.sort((a, b) => b.sortId - a.sortId);
         roles = roles.filter(role => role.members.includes(id));
@@ -311,13 +316,12 @@ export async function getMemberProfile(id) {
 }
 
 export async function shouldIgnoreMember(member){
-    if (!member?.lastOnline) return true;
-
     if(member?.author?.id || member?.id){
         let isBanned = await getBan(member?.author?.id ?? member?.id);
         if(isBanned !== null) return true;
     }
 
+    if (!member?.lastOnline) return false;
     return new Date(member?.lastOnline) <= getNewDate(`-${serverconfig.serverinfo.system.members.ignoreTimeout}`);
 }
 
@@ -372,8 +376,14 @@ export async function getMemberList(member, group) {
         const memberId = memberKeys[i];
         const memberObj = members[memberId];
 
-        // didnt finish onboarding yet
-        if(!memberObj.loginName) continue;
+        // a logout or test cleanup may remove the entry after the key snapshot was created.
+        if (!memberObj || typeof memberObj !== "object") {
+            delete members[memberId];
+            continue;
+        }
+
+        // legacy migrated members may not have a loginName yet
+        if(!memberObj.loginName && memberObj.onboarding !== true) continue;
         if(await shouldIgnoreMember(memberObj)) continue;
 
         if(!await hasPermission(memberId, "viewChannel", member.channel)) {
@@ -382,9 +392,17 @@ export async function getMemberList(member, group) {
 
         var highestMemberRole = getMemberHighestRole(memberId);
         sortedMembers[memberId] = await getCastingMemberObject(memberObj);
-        sortedMembers[memberId].highestRole = getRoleCastingObject(highestMemberRole);
+        if (highestMemberRole) {
+            sortedMembers[memberId].highestRole = getRoleCastingObject(highestMemberRole);
+        }
 
-        const { isOnline, minutesPassed } = await getMemberLastOnline(memberId);
+        const lastOnline = await getMemberLastOnline(memberId);
+        if (!lastOnline) {
+            delete members[memberId];
+            delete sortedMembers[memberId];
+            continue;
+        }
+        const { isOnline, minutesPassed } = lastOnline;
 
         // if the user is offline
         if (!isOnline){
@@ -649,15 +667,19 @@ export async function getChannelTree(member) {
 
             // Foreach server role
             for (const role of Object.keys(roles)) {
+                const roleConfig = roles[role];
+                if (!roleConfig || !Array.isArray(roleConfig.members)) continue;
 
                 // if the member is part of the role
-                if (roles[role].members.includes(member.id)) {
+                if (roleConfig.members.includes(member.id)) {
 
                     // if the user has the permission to either view the channel or manage channels
                     if (await hasPermission(member.id, "viewChannel", chan.id) || await hasPermission(member.id, "manageChannels", member.group)) {
 
-
-                        setJson(channeltree, `groups.${group}.categories.${cat.info.id}.channel.${chan.id}`, getChannelCastingObject(serverconfig.groups[group].channels.categories[cat.info.id].channel[chan.id]))
+                        const channelConfig = serverconfig.groups[group]?.channels?.categories[cat.info.id]?.channel?.[chan.id];
+                        if (channelConfig) {
+                            setJson(channeltree, `groups.${group}.categories.${cat.info.id}.channel.${chan.id}`, getChannelCastingObject(channelConfig))
+                        }
 
                         if (added_channels.includes(chan.id + "_" + chan.name) === false) {
 
@@ -683,9 +705,7 @@ export async function getChannelTree(member) {
 }
 
 export function getSocketIp(socket){
-    return socket?.handshake?.headers["x-forwarded-for"]?.split(",")[0].trim()
-        || socket?.handshake?.headers["x-real-ip"]
-        || socket?.handshake?.address;
+    return resolveClientIp(socket?.handshake?.address, socket?.handshake?.headers);
 }
 
 export function findInJson(obj, keyToFind, valueToFind, returnPath = false) {

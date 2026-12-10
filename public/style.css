@@ -1048,3 +1048,81 @@ li.info:hover {
 .popupPageContainer{
     z-index: 25 !important;
 }
+
+.video-embed-wrap {
+    position: relative;
+    float: left;
+    margin: 8px 0 8px 0;
+    border-radius: 6px;
+    overflow: hidden;
+    width: fit-content;
+    max-width: 400px;
+}
+
+.video-embed-wrap .video-embed {
+    display: block;
+    float: none !important;
+    margin: 0;
+    border-radius: 0;
+    width: 100%;
+    max-width: 400px;
+    max-height: 400px;
+    cursor: pointer;
+}
+
+.video-embed-controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 8px 6px 8px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+.video-embed-wrap:hover .video-embed-controls {
+    opacity: 0.8;
+    pointer-events: auto;
+}
+
+.video-embed-wrap .video-embed-controls:hover {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .video-embed-wrap .video-embed-controls {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+.video-embed-controls button {
+    background: transparent;
+    border: none;
+    color: #fff;
+    padding: 2px 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.video-embed-controls .seek-bar {
+    flex: 1;
+    min-width: 60px;
+}
+
+.video-embed-controls .volume-bar {
+    width: 64px;
+    min-width: 40px;
+}
+
+.video-embed-controls .time-display {
+    white-space: nowrap;
+    color: #fff;
+}

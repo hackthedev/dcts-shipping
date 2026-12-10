@@ -6,6 +6,7 @@ import { getChatMessagesFromDb, saveReport } from "../../functions/mysql/helper.
 import {queryDatabase} from "../../functions/mysql/mysql.mjs";
 import {stripHTML} from "../../functions/sanitizing/functions.mjs";
 import {serverconfig} from "../../functions/init/config.mjs";
+import {getActiveServerId} from "../../functions/servers.mjs";
 
 export default (io) => (socket) => {
 
@@ -81,8 +82,10 @@ export default (io) => (socket) => {
                             const [msg] = await queryDatabase(
                                 `SELECT messageId, roomId, authorId, message, createdAt
                                          FROM dms
-                                         WHERE messageId = ? LIMIT 1`,
-                                [messageId]
+                                         WHERE serverId = ?
+                                           AND messageId = ?
+                                         LIMIT 1`,
+                                [getActiveServerId(), messageId]
                             );
 
                             if (!msg) return response?.({ type: "error", msg: "Message not found" });
@@ -109,9 +112,10 @@ export default (io) => (socket) => {
                             };
 
                             await queryDatabase(
-                                `INSERT INTO reports (reportCreator, reportedUser, reportType, reportData, reportNotes, reportStatus)
-                                        VALUES (?, ?, 'dm', ?, ?, 'pending')`,
+                                `INSERT INTO reports (serverId, reportCreator, reportedUser, reportType, reportData, reportNotes, reportStatus)
+                                        VALUES (?, ?, ?, 'dm', ?, ?, 'pending')`,
                                 [
+                                    getActiveServerId(),
                                     JSON.stringify(reporterObj),
                                     JSON.stringify(reportedObj),
                                     JSON.stringify(reportData),

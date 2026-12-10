@@ -1,0 +1,1 @@
+bun . --skip-caddy --skip-setup

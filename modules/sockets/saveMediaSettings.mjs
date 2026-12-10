@@ -11,11 +11,8 @@ export default (io) => (socket) => {
         ) {
             if (await hasPermission(member.id, "manageUploads")) {
                 try {
-                    serverconfig.serverinfo.maxUploadStorage = member.maxLocalUpload;
-                    serverconfig.serverinfo.useCloudflareImageCDN = member.useCloudflare;
-                    serverconfig.serverinfo.cfAccountId = member.cloudflareAccountId;
-                    serverconfig.serverinfo.cfAccountToken = member.cloudflareAccountToken;
-                    serverconfig.serverinfo.cfHash = member.cloudflareHash;
+                    const maxUploadStorage = member.maxLocalUploadMb ?? member.maxLocalUpload;
+                    serverconfig.serverinfo.maxUploadStorageMb = maxUploadStorage;
                     saveConfig(serverconfig);
 
                     response({ type: "success", msg: "Settings saved successfully, please try to upload a profile picture to see if it works." })

@@ -1,11 +1,11 @@
 {
   "name": "dcts",
-  "version": "1.4.2.2",
+  "version": "1.5.1.0",
   "description": "",
   "main": "index.mjs",
   "type": "module",
   "scripts": {
-    "test": "bun test tests/backend && bun test tests/frontend",
+    "test": "bun test tests/backend && bun test tests/security && bun test tests/integration && bun test tests/frontend",
     "postinstall": "bun postinstall.mjs",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",

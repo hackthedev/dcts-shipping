@@ -1,5 +1,6 @@
 import {queryDatabase} from "../mysql/mysql.mjs";
 import DCTS from "../../../sdk/v1/backend/dcts_sdk.mjs";
+import {getActiveServerId} from "../servers.mjs";
 
 export async function addMute({
                                  identifier,
@@ -10,10 +11,16 @@ export async function addMute({
     if(!identifier) throw new Error("Identifier was undefined!")
 
     let result = await queryDatabase(
-        `INSERT INTO mutes (identifier, issuerId, reason, until)
-               VALUES (?,?,?,?) 
+        `INSERT INTO mutes (serverId, identifier, issuerId, reason, until)
+               VALUES (?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE issuerId=VALUES(issuerId), reason=VALUES(reason), until=VALUES(until)
-    `, [identifier, issuerId, (reason).length === 0 ? null : reason, until])
+    `, [
+        getActiveServerId(),
+        identifier,
+        issuerId,
+        (reason).length === 0 ? null : reason,
+        until,
+    ])
 
     return result?.affectedRows >= 0;
 }
@@ -22,8 +29,9 @@ export async function removeMute(identifier){
     if(!identifier) throw new Error("Identifier was undefined!")
 
     let result = await queryDatabase(
-        `DELETE FROM mutes WHERE identifier = ? OR identifier = ?
-    `, [identifier, identifier])
+        `DELETE FROM mutes WHERE serverId = ? AND identifier = ?`,
+        [getActiveServerId(), identifier],
+    )
 
     return result?.affectedRows >= 0;
 }
@@ -34,8 +42,10 @@ export async function getMute(...identifiers){
 
     const placeholders = identifiers.map(() => "?").join(",");
     const result = await queryDatabase(
-        `SELECT * FROM mutes WHERE identifier IN (${placeholders})`,
-        identifiers
+        `SELECT * FROM mutes
+         WHERE serverId = ?
+           AND identifier IN (${placeholders})`,
+        [getActiveServerId(), ...identifiers]
     );
 
     return result.length ? result : null;

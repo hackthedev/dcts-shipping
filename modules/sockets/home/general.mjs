@@ -3,6 +3,7 @@ import { io } from "../../functions/init/sockets.mjs";
 import Logger from "@hackthedev/terminal-logger"
 import { queryDatabase } from "../../functions/mysql/mysql.mjs";
 import {createMemberDmRoom, saveRoomDmMessage} from "./dms/rooms.mjs";
+import {getActiveServerId} from "../../functions/servers.mjs";
 
 
 export async function sendSystemMessage(targetUserId, text) {
@@ -33,8 +34,8 @@ export async function sendSystemMessage(targetUserId, text) {
 
 async function emitToThread(threadId, event, payload) {
     const rows = await queryDatabase(
-        `SELECT memberId FROM dms_participants WHERE threadId = ?`,
-        [threadId]
+        `SELECT memberId FROM dm_room_participants WHERE serverId = ? AND roomId = ?`,
+        [getActiveServerId(), threadId]
     );
     for (const r of rows) {
         try {

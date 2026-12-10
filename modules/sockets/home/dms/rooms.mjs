@@ -9,6 +9,7 @@ import JSONTools from "@hackthedev/json-tools";
 import { processMessageObject } from "../../resolveMessage.mjs";
 import { io } from "../../../functions/init/sockets.mjs";
 import {serverconfig} from "../../../functions/init/config.mjs";
+import {getActiveServerId} from "../../../functions/servers.mjs";
 
 export async function getMemberDmRooms(memberId) {
     if (!memberId) throw new Error("Member Id is required");
@@ -16,10 +17,13 @@ export async function getMemberDmRooms(memberId) {
     const roomsRow = await queryDatabase(
         `SELECT dm_rooms.*
          FROM dm_rooms
-                  INNER JOIN dm_room_participants ON dm_room_participants.roomId = dm_rooms.roomId
-         WHERE dm_room_participants.memberId = ?
+                  INNER JOIN dm_room_participants
+                     ON dm_room_participants.serverId = dm_rooms.serverId
+                     AND dm_room_participants.roomId = dm_rooms.roomId
+         WHERE dm_rooms.serverId = ?
+           AND dm_room_participants.memberId = ?
          ORDER BY dm_rooms.createdAt DESC LIMIT 50`,
-        [String(memberId)]
+        [getActiveServerId(), String(memberId)]
     );
 
     if (roomsRow?.length === 0) return null;
@@ -30,8 +34,9 @@ export async function getMemberDmRooms(memberId) {
     const participantRows = await queryDatabase(
         `SELECT roomId, memberId
          FROM dm_room_participants
-         WHERE roomId IN (${roomIds.map(() => "?").join(",")})`,
-        roomIds
+         WHERE serverId = ?
+           AND roomId IN (${roomIds.map(() => "?").join(",")})`,
+        [getActiveServerId(), ...roomIds]
     );
 
     // basically what we're doing here is looking through all rooms found
@@ -85,12 +90,19 @@ export async function getUnreadDms(id) {
     let rows = await queryDatabase(
         `SELECT d.roomId, COUNT(*) AS unread
          FROM dms d
-                  INNER JOIN dm_room_participants p ON p.roomId = d.roomId AND p.memberId = ?
-                  LEFT JOIN dm_reads r ON r.targetId = d.roomId AND r.memberId = ?
-         WHERE d.authorId != ?
+                  INNER JOIN dm_room_participants p
+                     ON p.serverId = d.serverId
+                     AND p.roomId = d.roomId
+                     AND p.memberId = ?
+                  LEFT JOIN dm_reads r
+                     ON r.serverId = d.serverId
+                     AND r.targetId = d.roomId
+                     AND r.memberId = ?
+         WHERE d.serverId = ?
+           AND d.authorId != ?
          AND d.createdAt > COALESCE(r.lastReadAt, 0)
          GROUP BY d.roomId`,
-        [id, id, id]
+        [id, id, getActiveServerId(), id]
     );
 
     // if no member found try room
@@ -98,11 +110,15 @@ export async function getUnreadDms(id) {
         rows = await queryDatabase(
             `SELECT d.roomId, COUNT(*) AS unread
              FROM dms d
-             LEFT JOIN dm_reads r ON r.targetId = d.roomId AND r.memberId = d.authorId
-             WHERE d.roomId = ?
+             LEFT JOIN dm_reads r
+                ON r.serverId = d.serverId
+                AND r.targetId = d.roomId
+                AND r.memberId = d.authorId
+             WHERE d.serverId = ?
+               AND d.roomId = ?
              AND d.createdAt > COALESCE(r.lastReadAt, 0)
              GROUP BY d.roomId`,
-            [id]
+            [getActiveServerId(), id]
         );
     }
 
@@ -115,10 +131,15 @@ export async function getDmUnreadChannel(memberId, channelId) {
     let rows = await queryDatabase(
         `SELECT COUNT(*) AS unread
          FROM messages m
-         LEFT JOIN dm_reads r ON r.targetId = m.room AND r.memberId = ?
-         WHERE m.room = ? AND m.authorId != ?
+         LEFT JOIN dm_reads r
+            ON r.serverId = m.serverId
+            AND r.targetId = m.room
+            AND r.memberId = ?
+         WHERE m.serverId = ?
+           AND m.room = ?
+           AND m.authorId != ?
          AND m.createdAt > COALESCE(r.lastReadAt, 0)`,
-        [memberId, channelId, memberId]
+        [memberId, getActiveServerId(), channelId, memberId]
     );
     return Number(rows?.[0]?.unread || 0);
 }
@@ -128,8 +149,8 @@ export async function markDmAsRead(memberId, messageId = null, roomId = null) {
 
     if (messageId) {
         let rows = await queryDatabase(
-            `SELECT roomId, createdAt FROM dms WHERE messageId = ?`,
-            [messageId]
+            `SELECT roomId, createdAt FROM dms WHERE serverId = ? AND messageId = ?`,
+            [getActiveServerId(), messageId]
         );
         if (!rows?.length) return null;
         targetId = rows[0].roomId;
@@ -142,10 +163,10 @@ export async function markDmAsRead(memberId, messageId = null, roomId = null) {
     }
 
     await queryDatabase(
-        `INSERT INTO dm_reads (memberId, targetId, lastReadAt)
-         VALUES (?, ?, ?)
+        `INSERT INTO dm_reads (serverId, memberId, targetId, lastReadAt)
+         VALUES (?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE lastReadAt = GREATEST(lastReadAt, ?)`,
-        [memberId, targetId, timestamp, timestamp]
+        [getActiveServerId(), memberId, targetId, timestamp, timestamp]
     );
 }
 
@@ -154,8 +175,8 @@ export async function fetchDmMessageById(id, issuerId, noLoop = false) {
     if (!issuerId || issuerId?.length !== 12) throw new Error("Missing issuerId or invalid");
 
     let messageRow = await queryDatabase(
-        `SELECT * FROM dms WHERE messageId = ?`,
-        [id]
+        `SELECT * FROM dms WHERE serverId = ? AND messageId = ?`,
+        [getActiveServerId(), id]
     );
 
     if (messageRow?.length === 0) return null;
@@ -183,8 +204,8 @@ export async function deleteDmRoom(roomId, issuerId) {
     if (!issuerId || issuerId?.length !== 12) throw new Error("Missing issuerId or invalid");
 
     const roomRow = await queryDatabase(
-        `SELECT roomId, creatorId FROM dm_rooms WHERE roomId = ?`,
-        [roomId]
+        `SELECT roomId, creatorId FROM dm_rooms WHERE serverId = ? AND roomId = ?`,
+        [getActiveServerId(), roomId]
     );
 
     if (roomRow?.length === 0) {
@@ -197,13 +218,13 @@ export async function deleteDmRoom(roomId, issuerId) {
 
     if (roomRow[0].creatorId === issuerId) {
         result = await queryDatabase(
-            `DELETE FROM dm_rooms WHERE roomId = ?`,
-            [roomId]
+            `DELETE FROM dm_rooms WHERE serverId = ? AND roomId = ?`,
+            [getActiveServerId(), roomId]
         );
     } else {
         result = await queryDatabase(
-            `DELETE FROM dm_room_participants WHERE roomId = ? AND memberId = ?`,
-            [roomId, issuerId]
+            `DELETE FROM dm_room_participants WHERE serverId = ? AND roomId = ? AND memberId = ?`,
+            [getActiveServerId(), roomId, issuerId]
         );
     }
 
@@ -234,8 +255,8 @@ export async function saveRoomDmMessage(payload) {
         let editedAt = new Date().getTime();
 
         let rows = await queryDatabase(
-            `SELECT message FROM dms WHERE messageId = ?`,
-            [payload.messageEditId]
+            `SELECT message FROM dms WHERE serverId = ? AND messageId = ?`,
+            [getActiveServerId(), payload.messageEditId]
         );
 
         if (!rows?.length) return null;
@@ -248,8 +269,8 @@ export async function saveRoomDmMessage(payload) {
         original.meta.messageEditId = payload.messageEditId;
 
         await queryDatabase(
-            `UPDATE dms SET message = ?, editedAt = ? WHERE messageId = ?`,
-            [JSON.stringify(original), editedAt, payload.messageEditId]
+            `UPDATE dms SET message = ?, editedAt = ? WHERE serverId = ? AND messageId = ?`,
+            [JSON.stringify(original), editedAt, getActiveServerId(), payload.messageEditId]
         );
 
         return original;
@@ -261,9 +282,10 @@ export async function saveRoomDmMessage(payload) {
         }
 
         await queryDatabase(
-            `INSERT INTO dms (authorId, roomId, messageId, message, createdAt)
-             VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO dms (serverId, authorId, roomId, messageId, message, createdAt)
+             VALUES (?, ?, ?, ?, ?, ?)`,
             [
+                getActiveServerId(),
                 authorId,
                 roomId,
                 messageId,
@@ -290,22 +312,28 @@ export async function getDmRoomMessages(roomId, requesterMemberId, timestamp = n
         messageRows = await queryDatabase(
             `SELECT dms.*
              FROM dms
-                      INNER JOIN dm_room_participants ON dm_room_participants.roomId = dms.roomId
-             WHERE dms.roomId = ?
+                      INNER JOIN dm_room_participants
+                         ON dm_room_participants.serverId = dms.serverId
+                         AND dm_room_participants.roomId = dms.roomId
+             WHERE dms.serverId = ?
+               AND dms.roomId = ?
                AND dm_room_participants.memberId = ?
              ORDER BY dms.createdAt DESC LIMIT 50`,
-            [roomId, requesterMemberId]
+            [getActiveServerId(), roomId, requesterMemberId]
         );
     } else {
         messageRows = await queryDatabase(
             `SELECT dms.*
              FROM dms
-                      INNER JOIN dm_room_participants ON dm_room_participants.roomId = dms.roomId
-             WHERE dms.roomId = ?
+                      INNER JOIN dm_room_participants
+                         ON dm_room_participants.serverId = dms.serverId
+                         AND dm_room_participants.roomId = dms.roomId
+             WHERE dms.serverId = ?
+               AND dms.roomId = ?
                AND dm_room_participants.memberId = ?
                AND dms.createdAt < ?
              ORDER BY dms.createdAt DESC LIMIT 50`,
-            [roomId, requesterMemberId, timestamp]
+            [getActiveServerId(), roomId, requesterMemberId, timestamp]
         );
     }
 
@@ -340,20 +368,20 @@ export async function addDmRoomParticipant(roomId, memberId, issuerId) {
     if (!issuerId || issuerId.length !== 12) throw new Error("invalid issuerId");
 
     let issuerCheck = await queryDatabase(
-        `SELECT id FROM dm_room_participants WHERE roomId = ? AND memberId = ?`,
-        [roomId, issuerId]
+        `SELECT id FROM dm_room_participants WHERE serverId = ? AND roomId = ? AND memberId = ?`,
+        [getActiveServerId(), roomId, issuerId]
     );
     if (!issuerCheck?.length) return { error: "unauthorized" };
 
     let existing = await queryDatabase(
-        `SELECT id FROM dm_room_participants WHERE roomId = ? AND memberId = ?`,
-        [roomId, memberId]
+        `SELECT id FROM dm_room_participants WHERE serverId = ? AND roomId = ? AND memberId = ?`,
+        [getActiveServerId(), roomId, memberId]
     );
     if (existing?.length) return { error: "already in room" };
 
     let result = await queryDatabase(
-        `INSERT INTO dm_room_participants (roomId, memberId) VALUES (?, ?)`,
-        [roomId, memberId]
+        `INSERT INTO dm_room_participants (serverId, roomId, memberId) VALUES (?, ?, ?)`,
+        [getActiveServerId(), roomId, memberId]
     );
 
     return { error: result?.affectedRows > 0 ? null : "failed to add participant" };
@@ -365,8 +393,8 @@ export async function removeDmRoomParticipant(roomId, memberId, issuerId) {
     if (!issuerId || issuerId.length !== 12) throw new Error("invalid issuerId");
 
     let room = await queryDatabase(
-        `SELECT creatorId FROM dm_rooms WHERE roomId = ?`,
-        [roomId]
+        `SELECT creatorId FROM dm_rooms WHERE serverId = ? AND roomId = ?`,
+        [getActiveServerId(), roomId]
     );
     if (!room?.length) return { error: "room not found" };
 
@@ -375,19 +403,22 @@ export async function removeDmRoomParticipant(roomId, memberId, issuerId) {
     }
 
     let result = await queryDatabase(
-        `DELETE FROM dm_room_participants WHERE roomId = ? AND memberId = ?`,
-        [roomId, memberId]
+        `DELETE FROM dm_room_participants WHERE serverId = ? AND roomId = ? AND memberId = ?`,
+        [getActiveServerId(), roomId, memberId]
     );
 
     if (!result?.affectedRows) return { error: "not in room" };
 
     let remaining = await queryDatabase(
-        `SELECT id FROM dm_room_participants WHERE roomId = ? LIMIT 1`,
-        [roomId]
+        `SELECT id FROM dm_room_participants WHERE serverId = ? AND roomId = ? LIMIT 1`,
+        [getActiveServerId(), roomId]
     );
 
     if (!remaining?.length) {
-        await queryDatabase(`DELETE FROM dm_rooms WHERE roomId = ?`, [roomId]);
+        await queryDatabase(
+            `DELETE FROM dm_rooms WHERE serverId = ? AND roomId = ?`,
+            [getActiveServerId(), roomId],
+        );
         return { error: null, roomDeleted: true };
     }
 
@@ -436,9 +467,9 @@ export async function createMemberDmRoom(memberId, participants) {
 
     let roomId = String(generateId(12));
     let result = await queryDatabase(
-        `INSERT INTO dm_rooms (roomId, title, creatorId)
-         VALUES (?, ?, ?)`,
-        [roomId, title, memberId]
+        `INSERT INTO dm_rooms (serverId, roomId, title, creatorId)
+         VALUES (?, ?, ?, ?)`,
+        [getActiveServerId(), roomId, title, memberId]
     );
 
     if (result?.affectedRows > 0 && participants.length > 0) {
@@ -446,12 +477,12 @@ export async function createMemberDmRoom(memberId, participants) {
         let placeholders = [];
 
         for (let participant of participants) {
-            placeholders.push("(?, ?)");
-            values.push(roomId, participant);
+            placeholders.push("(?, ?, ?)");
+            values.push(getActiveServerId(), roomId, participant);
         }
 
         await queryDatabase(
-            `INSERT INTO dm_room_participants (roomId, memberId)
+            `INSERT INTO dm_room_participants (serverId, roomId, memberId)
              VALUES ${placeholders.join(",")}`,
             values
         );
@@ -470,10 +501,11 @@ async function findExactDmRoom(participants) {
     let rows = await queryDatabase(
         `SELECT roomId
          FROM dm_room_participants
-         WHERE memberId IN (${participants.map(() => "?").join(",")})
+         WHERE serverId = ?
+           AND memberId IN (${participants.map(() => "?").join(",")})
          GROUP BY roomId
          HAVING COUNT(DISTINCT memberId) = ?`,
-        [...participants, participants.length]
+        [getActiveServerId(), ...participants, participants.length]
     );
 
     if (!rows?.length) return null;
@@ -482,8 +514,9 @@ async function findExactDmRoom(participants) {
     let participantRows = await queryDatabase(
         `SELECT roomId, memberId
          FROM dm_room_participants
-         WHERE roomId IN (${candidateRoomIds.map(() => "?").join(",")})`,
-        candidateRoomIds
+         WHERE serverId = ?
+           AND roomId IN (${candidateRoomIds.map(() => "?").join(",")})`,
+        [getActiveServerId(), ...candidateRoomIds]
     );
 
     let sorted = participants.slice().sort().join(",");
@@ -501,8 +534,8 @@ async function findExactDmRoom(participants) {
             let roomRows = await queryDatabase(
                 `SELECT *
                  FROM dm_rooms
-                 WHERE roomId = ? LIMIT 1`,
-                [roomId]
+                 WHERE serverId = ? AND roomId = ? LIMIT 1`,
+                [getActiveServerId(), roomId]
             );
             if (roomRows?.[0]) return roomRows[0];
         }
@@ -511,14 +544,27 @@ async function findExactDmRoom(participants) {
     return null;
 }
 
+export async function isDmRoomParticipant(roomId, memberId) {
+    if (typeof roomId !== "string" || roomId.length !== 12) return false;
+    if (!memberId) return false;
+
+    let rows = await queryDatabase(
+        `SELECT id FROM dm_room_participants WHERE serverId = ? AND roomId = ? AND memberId = ?`,
+        [getActiveServerId(), roomId, String(memberId)]
+    );
+
+    return rows?.length > 0;
+}
+
 export async function getDmRoomParticipantIds(roomId) {
     if (!roomId || roomId.length !== 12) throw new Error("invalid roomId");
 
     let rows = await queryDatabase(
         `SELECT memberId
          FROM dm_room_participants
-         WHERE roomId = ?`,
-        [roomId]
+         WHERE serverId = ?
+           AND roomId = ?`,
+        [getActiveServerId(), roomId]
     );
 
     if (!rows?.length) return [];
@@ -552,6 +598,11 @@ export default (io) => (socket) => {
         }
 
         if (member?.roomId === undefined) return response({ error: "roomId missing" });
+
+        if (!await isDmRoomParticipant(member.roomId, member.id)) {
+            return response?.({ error: 'unauthorized' });
+        }
+
         if (!socket.rooms.has(member.roomId)) {
             socket.join(member.roomId);
         }
@@ -629,6 +680,28 @@ export default (io) => (socket) => {
         if (typeof payload?.data !== "object") return response({ error: "Message is not an object" });
         if (!payload?.data?.author?.id) return response({ error: "Message doesnt contain author information" });
 
+        payload.data.author = { id: member.id };
+
+        if (!await isDmRoomParticipant(payload.data.roomId, member.id)) {
+            return response({ error: "unauthorized" });
+        }
+
+        if (payload?.messageEditId !== undefined && payload?.messageEditId !== null) {
+            if (typeof payload.messageEditId !== "string" || payload.messageEditId.length !== 12) {
+                return response({ error: "Invalid messageEditId format" });
+            }
+
+            let originalRows = await queryDatabase(
+                `SELECT authorId, roomId FROM dms WHERE serverId = ? AND messageId = ?`,
+                [getActiveServerId(), payload.messageEditId]
+            );
+
+            if (!originalRows?.length) return response({ error: "Message not found" });
+            if (String(originalRows[0].authorId) !== String(member.id) || String(originalRows[0].roomId) !== String(payload.data.roomId)) {
+                return response({ error: "unauthorized" });
+            }
+        }
+
         let saved = await saveRoomDmMessage(payload);
         let hasError = saved ? null : "Error while sending DM";
 
@@ -668,8 +741,13 @@ export default (io) => (socket) => {
         if (member?.participants === undefined) return response({ error: "participants array missing" })
         if (!Array.isArray(member.participants)) return response({ error: "participants must be an array" })
 
-        if (member?.participants?.length > 10) {
-            return response({ error: `You can only add up to ${serverconfig.serverinfo.dms.maxParticipants} participants}` })
+        const maxDmParticipants = Number(
+            serverconfig.serverinfo.maxDmParticipants
+            ?? serverconfig.serverinfo.dms?.maxParticipants
+            ?? 10,
+        );
+        if (member?.participants?.length > maxDmParticipants) {
+            return response({ error: `You can only add up to ${maxDmParticipants} participants}` })
         }
 
         try {

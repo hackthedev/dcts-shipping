@@ -7,7 +7,7 @@ import {serverconfig} from "../functions/init/config.mjs";
 export default (io) => (socket) => {
     // socket.on code here
     socket.on('getMemberProfile', async function (member, response) {
-        if (await validateMemberId(member?.id, socket) === true &&
+        if (await validateMemberId(member?.id, socket, member?.token) === true &&
             serverconfig.servermembers[member.id].token === member.token
         ) {
 

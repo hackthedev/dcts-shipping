@@ -62,7 +62,6 @@ const SERVER_COLUMNS = new Set([
     "homeTitle",
     "homeSubtitle",
     "port",
-    "webPort",
     "url",
     "maxUploadStorageMb",
     "messengerDefaultFileUploadLimitMB",
@@ -448,7 +447,6 @@ export async function createServer(serverId = "0", data = {}) {
         homeTitle: data.homeTitle ?? data.name ?? null,
         homeSubtitle: data.homeSubtitle ?? null,
         port: Number(data.port ?? defaultPort),
-        webPort: Number(data.webPort ?? data.port ?? defaultPort),
         url: data.url ?? "localhost",
         maxUploadStorageMb: Number(data.maxUploadStorageMb ?? data.maxUploadStorage ?? 1024),
         messengerDefaultFileUploadLimitMB: Number(data.messengerDefaultFileUploadLimitMB ?? 10),
@@ -900,7 +898,6 @@ async function saveRuntimeServerRow(connection, config, serverId) {
         homeTitle: info.home?.title ?? info.name ?? null,
         homeSubtitle: info.home?.subtitle ?? null,
         port: Number(info.port) || 2052,
-        webPort: Number(info.webPort) || Number(info.port) || 2052,
         url: info.app?.url?.dcts ?? "localhost",
         maxUploadStorageMb: Number(info.maxUploadStorageMb ?? info.maxUploadStorage) || 1024,
         messengerDefaultFileUploadLimitMB: Number(info.messenger?.defaultFileUploadLimit) || 10,
@@ -1220,7 +1217,6 @@ export function applyServerToConfig(config, server, settings = null) {
     setIfPresent(info, "description", server.description);
     setIfPresent(info, "setup", server.setup);
     setIfPresent(info, "port", server.port);
-    setIfPresent(info, "webPort", server.webPort);
     setIfPresent(info, "defaultChannel", server.defaultChannel);
     setIfPresent(info, "countryCode", server.countryCode);
     setIfPresent(info, "messageLoadLimit", server.messageLoadLimit);

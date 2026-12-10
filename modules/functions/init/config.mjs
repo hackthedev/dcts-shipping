@@ -36,8 +36,6 @@ export function replaceServerConfig(config) {
 
 export async function checkConfigAdditions() {
     serverconfig.serverinfo ??= {};
-
-    // Global values that are not stored per server.
     checkObjectKeys(serverconfig, "serverinfo.setup", 0)
     checkObjectKeys(serverconfig, "serverinfo.livekit.enabled", true)
     checkObjectKeys(serverconfig, "serverinfo.livekit.key", "dev")
@@ -62,11 +60,9 @@ export async function checkConfigAdditions() {
     checkObjectKeys(serverconfig, "serverinfo.ssl.cert", "")
     checkObjectKeys(serverconfig, "serverinfo.ssl.chain", "")
 
-    // The management API itself always stays on loopback. This list controls
-    // which client IPs may use the same-origin proxy exposed by a DCTS server.
     checkObjectKeys(serverconfig, "serverinfo.management.ipWhitelist", ["127.0.0.1", "::1"])
 
-    // Legacy runtime containers still used by socket/login guards.
+    // legacy
     checkObjectKeys(serverconfig, "ipblacklist", [])
     checkObjectKeys(serverconfig, "banlist", {})
     checkObjectKeys(serverconfig, "mutelist", {})

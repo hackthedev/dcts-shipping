@@ -1196,10 +1196,15 @@ function setIfPresent(target, key, value) {
     if (value !== undefined && value !== null) target[key] = value;
 }
 
+function isSafeMergeKey(key) {
+    return key !== "__proto__" && key !== "constructor" && key !== "prototype";
+}
+
 function mergeDefined(target, source) {
     if (!source || typeof source !== "object" || Array.isArray(source)) return target;
     target ??= {};
     for (const [key, value] of Object.entries(source)) {
+        if (!isSafeMergeKey(key)) continue;
         if (value && typeof value === "object" && !Array.isArray(value)) {
             target[key] = mergeDefined(target[key], value);
         } else if (value !== undefined) {

@@ -13,8 +13,11 @@ import {pathToFileURL} from "url";
 import {rateLimit} from "../../functions/ratelimit.mjs";
 import {app} from "../../functions/init/web.mjs";
 import express from "express";
+import {getActiveServerId} from "../../functions/servers.mjs";
 
-export let pluginBasePath = path.join(process.cwd(), "plugins");
+export function getPluginBasePath(serverId = getActiveServerId()) {
+    return path.join(process.cwd(), "plugins", String(serverId));
+}
 
 const pluginLimiter = rateLimit({
     windowMs: 60_000,
@@ -101,6 +104,9 @@ export async function getPackageFiles(url) {
 
 export async function getLocalPlugins() {
     // most epic one liner i have ever done i think
+    const pluginBasePath = getPluginBasePath();
+    if (!fs.existsSync(pluginBasePath)) return {};
+
     let pluginDirs = fs.readdirSync(pluginBasePath, {withFileTypes: true}).filter(file => file.isDirectory()).map(file => file.name);
     if (pluginDirs.length === 0) return {}
 
@@ -152,8 +158,10 @@ export async function initPluginSystem() {
     Logger.debug("Initializing plugin system...");
 
     // Directories where plugin files are located
-    const pluginsDir = path.join(path.resolve(), "plugins");
-    const publicPluginsDir = path.join(path.resolve(), "public", "plugins");
+    const activeServerId = getActiveServerId();
+    const pluginsDir = getPluginBasePath(activeServerId);
+    const publicPluginsDir = path.join(path.resolve(), "public", "plugins", activeServerId);
+    fs.mkdirSync(pluginsDir, {recursive: true});
 
     // function to dynamically load and register socket event handlers
     const loadPluginSocketEvents = async (pluginSocketsDir, socketHandlers) => {
@@ -304,6 +312,7 @@ export function isSafePluginName(pluginName) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,127}$/.test(pluginName)) return false;
     if (pluginName.includes("..")) return false;
 
+    const pluginBasePath = getPluginBasePath();
     const resolved = path.resolve(pluginBasePath, pluginName);
     return path.dirname(resolved) === path.resolve(pluginBasePath);
 }
@@ -344,7 +353,7 @@ async function savePluginSettings(req, res, next){
     if (!pluginName) return res.status(403).json({error: "missing plugin identifier"});
 
     // check if the plugin dir exists and if so delete it
-    let pluginDirLocation = path.join(pluginBasePath, pluginName);
+    let pluginDirLocation = path.join(getPluginBasePath(), pluginName);
     let pluginConfigFile = path.join(pluginDirLocation, "config.json");
     if(pluginDirLocation.indexOf("..") !== -1) return res.status(403).json({error: `Malicious uninstall request by '${pluginName}'`});
     if(!fs.existsSync(pluginDirLocation)) return res.status(403).json({error: `Plugin path not found for plugin '${pluginName}'`});
@@ -366,7 +375,7 @@ async function uninstallPlugin(req, res, next){
     if (!pluginName) return res.status(403).json({error: "missing plugin identifier"});
 
     // check if the plugin dir exists and if so delete it
-    let pluginDirLocation = path.join(pluginBasePath, pluginName);
+    let pluginDirLocation = path.join(getPluginBasePath(), pluginName);
     if(!isSafePluginName(pluginName)) return res.status(403).json({error: `Malicious uninstall request by '${pluginName}'`});
 
     if(fs.existsSync(pluginDirLocation)){
@@ -398,14 +407,14 @@ async function installPlugin(req, res){
     if (fileListObj?.length === 0) return res.status(404).json({error: `no plugin download files found`})
 
     // check if the local folder exists
-    let pluginDirLocation = path.join(pluginBasePath, pluginName);
-    let pluginConfigLocation = path.join(pluginBasePath, pluginName, "config.json");
+    let pluginDirLocation = path.join(getPluginBasePath(), pluginName);
+    let pluginConfigLocation = path.join(getPluginBasePath(), pluginName, "config.json");
 
     // check for malicious paths
     if(pluginDirLocation.indexOf("..") !== -1) return res.status(403).json({error: "Malicious request"});
     if(pluginConfigLocation.indexOf("..") !== -1) return res.status(403).json({error: "Malicious request"});
 
-    if (!fs.existsSync(pluginDirLocation)) fs.mkdirSync(pluginDirLocation);
+    if (!fs.existsSync(pluginDirLocation)) fs.mkdirSync(pluginDirLocation, {recursive: true});
 
     // download the files
     for (let file of fileListObj) {
@@ -430,7 +439,7 @@ async function installPlugin(req, res){
 export async function installPluginDependencies(pluginName) {
     if (!pluginName) throw new Error("Missing plugin name");
 
-    let pluginDirLocation = path.join(pluginBasePath, pluginName);
+    let pluginDirLocation = path.join(getPluginBasePath(), pluginName);
     let pluginConfigLocation = path.join(pluginDirLocation, "config.json");
 
     if (!fs.existsSync(pluginConfigLocation)) {

@@ -46,7 +46,7 @@ import {
 } from "./modules/functions/main.mjs";
 
 // IO related functions
-import {checkFile, checkServerDirectories,} from "./modules/functions/io.mjs";
+import {checkServerDirectories} from "./modules/functions/io.mjs";
 
 // Chat functions
 import {hasPermission} from "./modules/functions/chat/main.mjs";
@@ -170,7 +170,6 @@ if (nodeArgs.includes("--debug") || debugmode === true || fs.existsSync("./.debu
 checkServerDirectories();
 
 // check if config file exists
-checkFile("./plugins/settings.json", true, "{}");
 
 if (!workerServer) processDbEnvData();
 

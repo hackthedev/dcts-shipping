@@ -8,7 +8,7 @@ import Logger from "@hackthedev/terminal-logger";
 import FrontendLibs from "@hackthedev/frontend-libs";
 import fs from "fs";
 import {workerData} from "node:worker_threads";
-import {getActiveServer} from "../servers.mjs";
+import {getActiveServer, getActiveServerId} from "../servers.mjs";
 import {createManagementProxyHandler} from "./managementAccess.mjs";
 
 export let starter = null;
@@ -53,6 +53,7 @@ export async function initWebserver(onStarted = null){
                 ["meta.page.title", () => getMetaTitle(group, category, channel)],
                 ["meta.page.description", () => getMetaDescription(group, category, channel)],
                 ["server.name", () => serverconfig?.serverinfo?.name || "No Server Name found"],
+                ["server_id", () => getActiveServerId()],
                 ["group", () => serverconfig?.groups?.[group]?.info?.name || "No Group Provided"],
                 ["category", () => serverconfig?.groups?.[group]?.channels.categories[category].info.name || "No Category Provided"],
                 ["channel", () => serverconfig?.groups?.[group]?.channels?.categories?.[category]?.channel?.[channel]?.name || "No Channel Provided"],

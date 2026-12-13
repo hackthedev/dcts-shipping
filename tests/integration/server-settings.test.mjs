@@ -12,6 +12,7 @@ import {
 } from "../security/helpers.mjs";
 import {
     getActiveServer,
+    getActiveServerId,
     getServer,
     getServerSetting,
     getServerSettingForServer,
@@ -514,8 +515,18 @@ describe("updateRegistration", () => {
 });
 
 describe("Themes, plugins and test files", () => {
+    const serverId = getActiveServerId();
+
     function localThemes() {
-        return fs.readdirSync("./public/css/themes", { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+        const dir = `./public/css/themes/${serverId}`;
+        if (!fs.existsSync(dir)) return [];
+        return fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    }
+
+    function localPlugins() {
+        const dir = `./public/plugins/${serverId}`;
+        if (!fs.existsSync(dir)) return [];
+        return fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
     }
 
     test("members get the installed themes", async () => {
@@ -533,7 +544,7 @@ describe("Themes, plugins and test files", () => {
 
     test("getThemeFiles lists the css files of a theme", async () => {
         const theme = localThemes()[0];
-        const expected = fs.readdirSync(`./public/css/themes/${theme}`).filter(file => file.endsWith(".css"));
+        const expected = fs.readdirSync(`./public/css/themes/${serverId}/${theme}`).filter(file => file.endsWith(".css"));
         const res = await emit(socket, "getThemeFiles", theme);
 
         expect(res.error).toBeNull();
@@ -547,7 +558,7 @@ describe("Themes, plugins and test files", () => {
     });
 
     test("getPluginList lists the installed plugin folders", async () => {
-        const folders = fs.readdirSync("./public/plugins", { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+        const folders = localPlugins();
         const res = await emit(socket, "getPluginList", auth(USER));
 
         expect(res.type).toBe("success");

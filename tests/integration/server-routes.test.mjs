@@ -6,6 +6,7 @@ import * as yaml from "js-yaml";
 import { AccessToken } from "livekit-server-sdk";
 import { serverconfig } from "../../modules/functions/init/config.mjs";
 import { queryDatabase } from "../../modules/functions/mysql/mysql.mjs";
+import { getActiveServerId } from "../../modules/functions/servers.mjs";
 import { removeFixtures, seedFixtures } from "../security/helpers.mjs";
 import { request } from "./server-helpers.mjs";
 
@@ -74,7 +75,10 @@ afterAll(async () => {
 
 describe("GET /themes/list", () => {
     test("lists every installed theme", async () => {
-        const local = fs.readdirSync("./public/css/themes", { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+        const themesDir = `./public/css/themes/${getActiveServerId()}`;
+        const local = fs.existsSync(themesDir)
+            ? fs.readdirSync(themesDir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
+            : [];
         const res = await request("/themes/list");
         const body = await res.json();
 

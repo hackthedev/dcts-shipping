@@ -27,6 +27,10 @@ public/css/themes/your-name/background.gif
 public/css/themes/your-name/config.json
 public/css/themes/your-name/thumbnail.png
 public/css/themes/your-name/your-name.css
+/public/css/themes/*
+!/public/css/themes/default/
+!/public/css/themes/hacker/
+!/public/css/themes/kawaii/
 public/js/libs/
 docs/.vitepress/dist
 docs/.vitepress/cache

@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../../../functions/servers.mjs";
 import { queryDatabase } from "../../../functions/mysql/mysql.mjs";
 import {
     generateId,
@@ -742,8 +743,8 @@ export default (io) => (socket) => {
         if (!Array.isArray(member.participants)) return response({ error: "participants must be an array" })
 
         const maxDmParticipants = Number(
-            serverconfig.serverinfo.maxDmParticipants
-            ?? serverconfig.serverinfo.dms?.maxParticipants
+            getSetting("maxDmParticipants")
+            ?? getSetting("maxDmParticipants")
             ?? 10,
         );
         if (member?.participants?.length > maxDmParticipants) {

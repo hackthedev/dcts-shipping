@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../functions/servers.mjs";
 import {typingMembers, usersocket} from "../../index.mjs";
 import {
     formatDateTime,
@@ -63,7 +64,7 @@ export default (io) => (socket) => {
 
                     // get future date where slowmode will be expired
                     let slowmodeDate = DateTools.getDateFromOffset(
-                        `+${serverconfig.serverinfo.moderation.ratelimit.actions.user_slowmode_duration}`,
+                        `+${getSetting("userSlowmodeDuration")}`,
                         new Date(lastMemberMessageObj.timestamp)
                     ).getTime();
 

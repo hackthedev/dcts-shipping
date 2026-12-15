@@ -54,11 +54,6 @@ import {hasPermission} from "./modules/functions/chat/main.mjs";
 import {powVerifiedUsers,} from "./modules/sockets/pow.mjs";
 
 import {loadMembersFromDB} from "./modules/functions/mysql/helper.mjs";
-import {
-    checkMigrations,
-    migrateLegacySingleServer,
-    migrateWelcomeMessageDonateLink,
-} from "./modules/functions/migrations/helper.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {getCache, setCache} from "./modules/functions/ip-cache.mjs";
 import {emitErrorToTestingClient} from "./modules/sockets/onErrorTesting.mjs";
@@ -91,13 +86,15 @@ import {
 } from "./modules/functions/init/general.mjs";
 import {getMemberAccountById} from "./modules/functions/member.mjs";
 import {
-    applyServerToConfig,
     getActiveServerId,
     getServerEmojiDirectory,
     getServerRuntimeConfig,
-    getServers,
+    getServers, getServerSettingForServer, getServerSettings,
     getServerUploadDirectory,
+    getSetting,
+    loadServerSettings,
     setActiveServer,
+    setSetting,
 } from "./modules/functions/servers.mjs";
 import {CaddyManager} from "./modules/functions/init/caddyManager.mjs";
 import {startManagementApi} from "./modules/functions/init/management.mjs";
@@ -132,7 +129,6 @@ if (workerServer) {
 await initConfig();
 if (workerServer) {
     if (workerData.serverConfig) replaceServerConfig(workerData.serverConfig);
-    else applyServerToConfig(serverconfig, workerServer, workerData.settings);
 }
 
 // handle startup args without mutating process.argv
@@ -228,8 +224,6 @@ async function logStartupBanner() {
 async function startDctssWorkers() {
     await setupDbConnection();
     await logStartupBanner();
-    await migrateLegacySingleServer(serverconfig);
-    await migrateWelcomeMessageDonateLink();
 
     const servers = await getServers();
     const workerManager = new WorkerManager({
@@ -293,7 +287,10 @@ async function initSocketHandlers() {
 }
 
 async function initIPSec() {
+    let ipsecApiKey = getSetting("ipSecApiKey");
+
     ipsec = new dSyncIPSec({
+        apiKey: ipsecApiKey,
         checkCache: async (ip) => {
             let ipInfoRow = await getCache(ip, "ip_cache");
             if (ipInfoRow?.length === 0) {
@@ -305,18 +302,18 @@ async function initIPSec() {
         }
     });
     ipsec.updateRule({
-        blockBogon: serverconfig.serverinfo.moderation.ip.blockBogon,
-        blockSatelite: serverconfig.serverinfo.moderation.ip.blockSatelite,
-        blockCrawler: serverconfig.serverinfo.moderation.ip.blockCrawler,
-        blockProxy: serverconfig.serverinfo.moderation.ip.blockProxy,
-        blockVPN: serverconfig.serverinfo.moderation.ip.blockVPN,
-        blockTor: serverconfig.serverinfo.moderation.ip.blockTor,
-        blockAbuser: serverconfig.serverinfo.moderation.ip.blockAbuser,
+        blockBogon: getSetting("blockBogon"),
+        blockSatelite: getSetting("blockSatelite"),
+        blockCrawler: getSetting("blockCrawler"),
+        blockProxy: getSetting("blockProxy"),
+        blockVPN: getSetting("blockVPN"),
+        blockTor: getSetting("blockTor"),
+        blockAbuser: getSetting("blockAbuser"),
 
-        whitelistedUrls: serverconfig.serverinfo.moderation.ip.urlWhitelist,
-        whitelistedIps: serverconfig.serverinfo.moderation.ip.whitelist,
-        blacklistedIps: serverconfig.serverinfo.moderation.ip.blacklist,
-        companyDomainWhitelist: serverconfig.serverinfo.moderation.ip.companyDomainWhitelist,
+        whitelistedUrls: getSetting("urlWhitelist"),
+        whitelistedIps: getSetting("whitelist"),
+        blacklistedIps: getSetting("blacklist"),
+        companyDomainWhitelist: getSetting("companyDomainWhitelist"),
     });
 
     await ipsec.filterExpressTraffic(app)
@@ -328,12 +325,11 @@ export async function initDCTSServer() {
 
     try {
         await setupDbConnection();
-        if (isMainThread) await migrateLegacySingleServer(serverconfig);
+        await loadServerSettings(getActiveServerId());
         getServerEmojiDirectory(getActiveServerId());
 
         // load some data etc
         await loadMembersFromDB();
-        await checkMigrations();
 
         initAuther();
 
@@ -407,7 +403,7 @@ export async function initDCTSServer() {
                             }
                         }
 
-                        return serverconfig.serverinfo.messengerDefaultFileUploadLimitMb ?? 0; // setting when
+                        return getSetting("messengerDefaultFileUploadLimitMB", 0);
                     }
 
                     return 0;
@@ -416,12 +412,12 @@ export async function initDCTSServer() {
                 getMaxFolderSizeMB: async (req) => {
                     // the max. folder size of the uploadPath folder. uploads will
                     // fail once reached.
-                    return serverconfig.serverinfo.maxUploadStorageMb || 1024; // 1 GB
+                    return getSetting("maxUploadStorageMb", 1024);
                 },
 
                 getAllowedMimes: async (req) => {
                     // the type of media that can be uploaded
-                    return serverconfig.serverinfo.uploadFileTypes
+                    return getSetting("uploadFileTypes")
                 },
 
                 canUpload: async (req) => {
@@ -579,7 +575,7 @@ export async function initDCTSServer() {
 
     for (const token of adminRole.token) {
         Logger.info(
-            `server ${activeServerId} (${serverconfig.serverinfo.name}) admin token: ${Logger.sensitive(token)}`,
+            `server ${activeServerId} (${getSetting("name")}) admin token: ${Logger.sensitive(token)}`,
         );
     }
 
@@ -1023,7 +1019,7 @@ export async function initSetupWizard(bypass = false, startWorkers = false) {
     }
 
     async function finishSetup() {
-        serverconfig.serverinfo.setup = 1
+        serverconfig.serverinfo.setup = 1;
         await saveConfig(serverconfig);
         await executePrerequisites();
 
@@ -1110,7 +1106,7 @@ export async function checkPow(socket) {
         return
     }
 
-    let difficulty = serverconfig.serverinfo.pow.difficulty
+    let difficulty = getSetting("powDifficulty")
     let {challenge} = auther.createPowChallenge(difficulty)
     let {estimatedSeconds} = dSyncAuth.estimatePoWDuration(difficulty)
     let timeout = (estimatedSeconds * 2) + 600

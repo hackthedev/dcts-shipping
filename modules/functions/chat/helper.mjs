@@ -70,10 +70,10 @@ export function getMemberHighestUploadLimit(id) {
     });
 
     if (uploadMB === null) {
-        return Number(roles["0"]?.permissions?.maxUpload ?? serverconfig.serverinfo.messengerDefaultFileUploadLimitMB ?? 0);
+        return Number(roles["0"]?.permissions?.maxUpload ?? getSetting("messengerDefaultFileUploadLimitMB") ?? 0);
     }
 
-    return uploadMB === 0 ? serverconfig.serverinfo.messengerDefaultFileUploadLimitMB : uploadMB;
+    return uploadMB === 0 ? getSetting("messengerDefaultFileUploadLimitMB") : uploadMB;
 }
 
 export function getMemberHighestRole(id) {

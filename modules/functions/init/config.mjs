@@ -37,6 +37,7 @@ export function replaceServerConfig(config) {
 export async function checkConfigAdditions() {
     serverconfig.serverinfo ??= {};
     checkObjectKeys(serverconfig, "serverinfo.setup", 0)
+    checkObjectKeys(serverconfig, "serverinfo.ipsec.key", null)
     checkObjectKeys(serverconfig, "serverinfo.livekit.enabled", true)
     checkObjectKeys(serverconfig, "serverinfo.livekit.key", "dev")
     checkObjectKeys(serverconfig, "serverinfo.livekit.secret", "testing")

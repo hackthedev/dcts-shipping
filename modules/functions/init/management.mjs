@@ -211,11 +211,7 @@ const SERVER_DELETE_TABLES = [
     "categories",
     "groups",
     "server_registration_codes",
-    "server_settings_moderation_ip",
-    "server_settings_moderation_ratelimit",
-    "server_settings_moderation_bans",
-    "server_settings_contact",
-    "server_settings_discovery",
+    "serversettings",
     "message_reactions",
     "message_logs",
     "messages",
@@ -842,7 +838,7 @@ async function handleServerAction(ctx, req, res, serverId, action) {
 
 async function deleteServerData(serverId) {
     for (const table of SERVER_DELETE_TABLES) {
-        await queryDatabase(`DELETE FROM \`${table}\` WHERE serverId = ?`, [serverId]);
+        await queryDatabase(`DELETE FROM ${table} WHERE serverId = ?`, [serverId]);
     }
     await queryDatabase("DELETE FROM servers WHERE id = ?", [serverId]);
 }
@@ -985,7 +981,7 @@ async function updateMemberRow(memberId, patch) {
     const columns = Object.keys(patch);
     await queryDatabase(
         `UPDATE members
-         SET ${columns.map(column => `\`${column}\` = ?`).join(", ")}
+         SET ${columns.map(column => `${column} = ?`).join(", ")}
          WHERE id = ?`,
         [...columns.map(column => patch[column]), memberId],
     );
@@ -1248,7 +1244,7 @@ async function updateRole(serverId, roleId, body) {
         const columns = Object.keys(updates);
         await queryDatabase(
             `UPDATE roles
-             SET ${columns.map(column => `\`${column}\` = ?`).join(", ")}
+             SET ${columns.map(column => `${column} = ?`).join(", ")}
              WHERE serverId = ? AND id = ?`,
             [...columns.map(column => updates[column]), serverId, row.id],
         );

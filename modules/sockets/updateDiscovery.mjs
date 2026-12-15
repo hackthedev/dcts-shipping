@@ -1,9 +1,8 @@
-
 import { hasPermission } from "../functions/chat/main.mjs";
 import {
     validateMemberId
 } from "../functions/main.mjs";
-import {saveConfig, serverconfig} from "../functions/init/config.mjs";
+import {setSetting} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     // socket.on code here
@@ -11,10 +10,9 @@ export default (io) => (socket) => {
         if (await validateMemberId(member?.id, socket, member?.token) === true){
 
             if (await hasPermission(member.id, "manageServer")) {
-                
-                serverconfig.serverinfo.discovery.enabled = member.enabled
-                serverconfig.serverinfo.discovery.hosts = member.hosts;
-                saveConfig(serverconfig);
+
+                await setSetting("discoveryEnabled", member.enabled);
+                await setSetting("discoveryHosts", member.hosts);
 
                 response({ type: "success", msg: "Discovery was successfully updated" });
             }

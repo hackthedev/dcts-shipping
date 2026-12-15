@@ -1,8 +1,7 @@
-
 import { hasPermission, resolveChannelById } from "../functions/chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger";
 import { escapeHtml, validateMemberId } from "../functions/main.mjs";
-import {saveConfig, serverconfig} from "../functions/init/config.mjs";
+import {setSetting} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     // socket.on code here
@@ -21,8 +20,7 @@ export default (io) => (socket) => {
                     return;
                 }
 
-                serverconfig.serverinfo.defaultChannel = escapeHtml(member.value);
-                saveConfig(serverconfig);
+                await setSetting("defaultChannel", escapeHtml(member.value));
 
                 response({ type: "success", msg: "Default Channel was successfully set" });
             }

@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../functions/servers.mjs";
 import { loginAttempts, xssFilters } from "../../index.mjs";
 import {getNewDate, getSocketIp} from "../functions/chat/main.mjs";
 import { findAndVerifyUser, } from "../functions/main.mjs";
@@ -41,8 +42,8 @@ export default (io) => (socket) => {
         loginAttempts[ip]++;
 
         // if count exceeded, temporarily ban ip and clean up
-        if (loginAttempts[ip] > serverconfig.serverinfo.login.maxLoginAttempts) {
-            banIp(socket, getNewDate(serverconfig.serverinfo.moderation.bans.ipBanDuration).getTime());
+        if (loginAttempts[ip] > getSetting("maxLoginAttempts")) {
+            banIp(socket, getNewDate(getSetting("ipBanDuration")).getTime());
             delete loginAttempts[ip];
 
             response({ error: "You've been temporarily banned. Please try again later" })

@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../servers.mjs";
 // create sql pool
 import {queryDatabase} from "../mysql/mysql.mjs";
 import {setLongInterval, toSeconds} from "../main.mjs";
@@ -22,7 +23,7 @@ class DctsSql extends dSyncSql {
 
         try {
             await connection.execute(
-                `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`,
+                `CREATE DATABASE IF NOT EXISTS ${database} CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`,
             );
             Logger.debug(`database "${database}" ready`);
         } catch (error) {
@@ -237,7 +238,7 @@ async function migrateServerScopedIndexes() {
             if (!name || await indexExists(migration.table, name)) continue;
             try {
                 await db.queryDatabase(
-                    `ALTER TABLE ${mysql.escapeId(migration.table)} ADD ${definition}`,
+                    `ALTER TABLE ${migration.table} ADD ${definition}`,
                 );
             } catch (error) {
                 Logger.warn(`Could not add index ${name} to ${migration.table}`);
@@ -248,7 +249,7 @@ async function migrateServerScopedIndexes() {
         for (const index of migration.drop ?? []) {
             if (!await indexExists(migration.table, index)) continue;
             await db.queryDatabase(
-                `ALTER TABLE ${mysql.escapeId(migration.table)} DROP INDEX ${mysql.escapeId(index)}`,
+                `ALTER TABLE ${migration.table} DROP INDEX ${index}`,
             );
         }
     }
@@ -266,7 +267,7 @@ async function removeLegacyServerDatabaseColumn() {
     }
 
     await db.queryDatabase(
-        `ALTER TABLE ${mysql.escapeId("servers")} DROP COLUMN ${mysql.escapeId("databaseName")}`,
+        `ALTER TABLE servers DROP COLUMN databaseName`,
     );
 }
 
@@ -470,14 +471,6 @@ export async function setupDbConnection() {
             ]
         },
         {
-            name: "migrations",
-            columns: [
-                {name: "migration_name", type: "varchar(100) NOT NULL"},
-                {name: "done", type: "int(10) NOT NULL DEFAULT 0"},
-            ],
-            keys: [{name: "UNIQUE KEY", type: "migration_name (migration_name)"}],
-        },
-        {
             name: "message_logs",
             columns: [
                 {name: "id", type: "int(100) NOT NULL PRIMARY KEY UNIQUE KEY AUTO_INCREMENT"},
@@ -658,95 +651,16 @@ export async function setupDbConnection() {
             ]
         },
         {
-            name: "server_settings_moderation_ip",
+            name: "serversettings",
             columns: [
                 {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
                 {name: "serverId", type: "varchar(100) NOT NULL"},
-                //
-                {
-                    name: "urlWhitelist",
-                    type: `JSON NOT NULL DEFAULT '${JSON.stringify([
-                        "/^/discover(/.*)?$/",
-                        "/^/uploads(/.*)?$/",
-                        "/^/emojis(/.*)?$/"
-                    ])}'`
-                },
-                {name: "companyDomainWhitelist", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
-                {name: "blacklist", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
-                {name: "whitelist", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
-                {name: "blockedCountryCodes", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
-                {name: "blockDataCenter", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockSatelite", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockCrawler", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockBogon", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockProxy", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockVPN", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockTor", type: `int NOT NULL DEFAULT 1`},
-                {name: "blockAbuser", type: `int NOT NULL DEFAULT 1`},
-            ]
-        },
-        {
-            name: "server_settings_moderation_ratelimit",
-            columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
-                {name: "serverId", type: "varchar(100) NOT NULL"},
-                //
-                {name: "user_slowmode", type: `int NOT NULL DEFAULT 0`},
-                {name: "user_slowmode_duration", type: `varchar(200) NOT NULL DEFAULT '2 minutes'`},
-                {name: "record_history", type: `varchar(200) NOT NULL DEFAULT '14 days'`},
-                {name: "ratelimit", type: `int NOT NULL DEFAULT 0`},
-            ]
-        },
-        {
-            name: "server_settings_moderation_bans",
-            columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
-                {name: "serverId", type: "varchar(100) NOT NULL"},
-                //
-                {name: "allowXSSTesting", type: `int NOT NULL DEFAULT 0`},
-                {name: "displayName", type: `varchar(500) NOT NULL DEFAULT 'BANNED'`},
-                {
-                    name: "displayMessageNotice",
-                    type: `varchar(500) NOT NULL DEFAULT '<span class=\\"content-hidden\\">[ Content hidden ]</span>'`
-                },
-                {name: "ipBanDuration", type: `varchar(200) NOT NULL DEFAULT '10 minutes'`},
-                {name: "memberListHideBanned", type: `int NOT NULL DEFAULT 1`},
-            ]
-        },
-        {
-            name: "server_settings_contact",
-            columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
-                {name: "serverId", type: "varchar(100) NOT NULL"},
-                //
-                {name: "email", type: `varchar(500) DEFAULT NULL`},
-                {name: "website", type: `varchar(500) DEFAULT NULL`},
-                {name: "reddit", type: `varchar(500) DEFAULT NULL`},
-                {name: "discord", type: `varchar(500) DEFAULT NULL`},
-                {name: "github", type: `varchar(500) DEFAULT NULL`},
-                {name: "signal", type: `varchar(500) DEFAULT NULL`},
-                {
-                    name: "owner",
-                    type: `JSON NOT NULL DEFAULT '${JSON.stringify({name: ""})}'`
-                },
-            ]
-        },
-        {
-            name: "server_settings_discovery",
-            columns: [
-                {name: "rowId", type: "int(11) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "id", type: "varchar(100) NOT NULL UNIQUE"},
-                {name: "serverId", type: "varchar(100) NOT NULL"},
-                //
-                {name: "enabled", type: `int NOT NULL DEFAULT 1`},
-                {name: "networkSyncing", type: `int NOT NULL DEFAULT 1`},
-                {name: "defaultStatus", type: `varchar(255) NOT NULL DEFAULT 'verified'`},
-                {name: "hosts", type: `JSON NOT NULL DEFAULT '${JSON.stringify([])}'`},
-            ]
+                {name: "settingKey", type: "varchar(200) NOT NULL"},
+                {name: "value", type: "JSON NOT NULL"},
+            ],
+            keys: [
+                {name: "UNIQUE KEY", type: "unique_server_setting (serverId, settingKey)"},
+            ],
         },
         {
             name: "server_registration_codes",
@@ -922,7 +836,7 @@ export async function setupDbConnection() {
     const dbTasks = [
         {
             name: "Purge Old Message Logs",
-            enabled: serverconfig.serverinfo.reports.enabled,
+            enabled: getSetting("reportsEnabled"),
             interval: toSeconds("12 hours"),
             query: `
                 DELETE
@@ -946,7 +860,7 @@ export async function setupDbConnection() {
     }
 
     // then wait for these tables to exist to avoid errors
-    const criticalTables = ["members", "messages", "cache", "migrations", "message_logs", "reports", "role_permissions", "roles"];
+    const criticalTables = ["members", "messages", "cache", "message_logs", "reports", "role_permissions", "roles"];
     for (const t of criticalTables) {
         await waitForTable(t);
     }

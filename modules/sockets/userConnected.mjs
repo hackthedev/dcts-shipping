@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../functions/servers.mjs";
 import {
     checkPow,
     usersocket,
@@ -63,7 +64,7 @@ function handleInviteCode(member, socket, response) {
     if(member?.code)  member.code = stripHTML(member?.code)
 
     if (
-        serverconfig.serverinfo.registration.enabled === false
+        getSetting("registrationEnabled") === false
         && (serverconfig.servermembers[member?.id]?.onboarding === false || !serverconfig.servermembers[member?.id])
     ) {
         if (!member.code) {
@@ -76,7 +77,7 @@ function handleInviteCode(member, socket, response) {
                 error: `Registration is disabled on this server.<br>
                         You need to provide an access code`,
                 displayTime: 100 * 60000,
-                registration: serverconfig.serverinfo.registration.enabled,
+                registration: getSetting("registrationEnabled"),
             });
 
             return false;
@@ -92,7 +93,7 @@ function handleInviteCode(member, socket, response) {
                     response({
                         error: `The invite code you've used has expired`,
                         displayTime: 100 * 60000,
-                        registration: serverconfig.serverinfo.registration.enabled,
+                        registration: getSetting("registrationEnabled"),
                     });
 
                     removeFromArray(powVerifiedUsers, socket.id);
@@ -106,7 +107,7 @@ function handleInviteCode(member, socket, response) {
                     response({
                         error: `The invite code you've used has been used up`,
                         displayTime: 100 * 60000,
-                        registration: serverconfig.serverinfo.registration.enabled,
+                        registration: getSetting("registrationEnabled"),
                     });
 
                     removeFromArray(powVerifiedUsers, socket.id);
@@ -121,7 +122,7 @@ function handleInviteCode(member, socket, response) {
             response({
                 error: `The invite code you've used is incorrect`,
                 displayTime: 100 * 60000,
-                registration: serverconfig.serverinfo.registration.enabled,
+                registration: getSetting("registrationEnabled"),
             });
 
             removeFromArray(powVerifiedUsers, socket.id);
@@ -140,7 +141,7 @@ export async function handlePowOnConnection(member, socket) {
         let result = dSyncAuth.isValidProof(
             stripHTML(normalizeVar(member.pow.challenge)),
             stripHTML(normalizeVar(member.pow.solution)),
-            serverconfig.serverinfo.pow.difficulty
+            getSetting("powDifficulty")
         )
 
         if (result.valid) {
@@ -287,8 +288,8 @@ export default (io) => (socket) => {
             );
 
             // Save system message to the default channel
-            castingMember.channel = serverconfig.serverinfo.defaultChannel;
-            castingMember.room = `${serverconfig.serverinfo.defaultChannel}`;
+            castingMember.channel = getSetting("defaultChannel");
+            castingMember.room = `${getSetting("defaultChannel")}`;
 
             castingMember.timestamp = new Date().getTime();
             castingMember.messageId = generateId(12);
@@ -372,9 +373,9 @@ export default (io) => (socket) => {
             try {
                 // if a new member joins lets send a system welcome DM.
                 // can be edited in config and is enabled on default.
-                const welcomeMessage = serverconfig.serverinfo.system?.welcome?.message;
+                const welcomeMessage = getSetting("welcomeMessageText");
                 if (
-                    serverconfig.serverinfo.system?.welcome?.enabled &&
+                    getSetting("welcomeMessageEnabled") &&
                     typeof welcomeMessage === "string" &&
                     welcomeMessage.length > 0
                 )

@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "./servers.mjs";
 import Logger from "@hackthedev/terminal-logger"
 import {queryDatabase} from "./mysql/mysql.mjs";
 import {extractHost} from "./http.mjs";
@@ -45,7 +46,7 @@ export async function getAllDiscoveredHosts(){
 }
 
 export async function discoverHosts(clientKnownHosts){
-    if(serverconfig.serverinfo?.discovery?.networkSyncing !== true) return; // :(
+    if(getSetting("discoveryNetworkSyncing") !== true) return; // :(
 
     try{
         let knownHosts = JSON.parse(clientKnownHosts);
@@ -91,7 +92,7 @@ export async function checkHostDiscovery(address, forceSync = false){
                     `INSERT IGNORE INTO network_servers (address, status, last_sync) VALUES (?, ?, NOW())
                         ON DUPLICATE KEY UPDATE
                             last_sync = NOW()`,
-                    [extractHost(address), serverconfig.serverinfo?.discovery?.defaultStatus])
+                    [extractHost(address), getSetting("discoveryDefaultStatus")])
 
                 if(forceSync){
                     Logger.info(`Synced with host ${extractHost(address)}`);

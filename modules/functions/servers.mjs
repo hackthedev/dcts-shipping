@@ -4,14 +4,12 @@ import path from "node:path";
 import mysql from "mysql2/promise";
 import {queryDatabase} from "./mysql/mysql.mjs";
 
-const SERVER_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
-const SETTING_ID_PATTERN = /^[a-zA-Z0-9_.-]+$/;
-
-export const DEFAULT_WELCOME_MESSAGE = `<h3>Welcome to the server!</h3>
+const serverIdPattern = /^[a-zA-Z0-9_-]+$/;
+export const defaultWelcomeMessage = `<h3>Welcome to the server!</h3>
 <p>We hope you'll like it here!</p>
 <p><a href="https://ko-fi.com/shydevil/tip" target="_blank">Donate &lt;3</a></p>`;
 
-const DEFAULT_UPLOAD_FILE_TYPES = {
+const defaultUploadFileTypes = {
     allowed: [
         "image/png",
         "image/jpeg",
@@ -32,141 +30,118 @@ const DEFAULT_UPLOAD_FILE_TYPES = {
     },
 };
 
-const SETTING_TABLES = {
-    ip: "server_settings_moderation_ip",
-    ratelimit: "server_settings_moderation_ratelimit",
-    bans: "server_settings_moderation_bans",
-    contact: "server_settings_contact",
-    discovery: "server_settings_discovery",
+const settingsDefinition = {
+    name: {type: "text", default: "DCTS Server", column: "name"},
+    description: {type: "text", default: "", column: "description"},
+    setup: {type: "number", default: 0, column: "setup"},
+    bannerUrl: {type: "text", default: null, column: "banner_url"},
+    icon: {type: "text", default: null, column: "icon"},
+    about: {type: "text", default: null, column: "about"},
+    homeTitle: {type: "text", default: null, column: "homeTitle"},
+    homeSubtitle: {type: "text", default: null, column: "homeSubtitle"},
+    port: {type: "number", default: 2052, column: "port"},
+    url: {type: "text", default: "localhost", column: "url"},
+    maxUploadStorageMb: {type: "number", default: 1024, column: "maxUploadStorageMb"},
+    messengerDefaultFileUploadLimitMB: {type: "number", default: 10, column: "messengerDefaultFileUploadLimitMB"},
+    maxDmParticipants: {type: "number", default: 10, column: "maxDmParticipants"},
+    slots: {type: "number", default: 100, column: "slots"},
+    reserved: {type: "number", default: 4, column: "reserved"},
+    slotsIpWhitelist: {type: "json", default: [], column: "slotsIpWhitelist"},
+    powDifficulty: {type: "number", default: 4, column: "pow_difficulty"},
+    registrationEnabled: {type: "boolean", default: true, column: "registration_enabled"},
+    maxLoginAttempts: {type: "number", default: 5, column: "maxLoginAttempts"},
+    defaultChannel: {type: "text", default: "0", column: "defaultChannel"},
+    countryCode: {type: "text", default: null, column: "countryCode"},
+    messageLoadLimit: {type: "number", default: 50, column: "messageLoadLimit"},
+    reportsEnabled: {type: "boolean", default: true, column: "reportsEnabled"},
+    uploadFileTypes: {type: "json", default: {}, column: "uploadFileTypes"},
+    rateLimit: {type: "number", default: 512, column: "rateLimit"},
+    dropInterval: {type: "number", default: 5, column: "dropInterval"},
+    defaultTheme: {type: "text", default: "default", column: "defaultTheme"},
+    showMemberCountryCodes: {type: "boolean", default: true, column: "showMemberCountryCodes"},
+    inactiveMemberIgnoreTimeout: {type: "text", default: "30 days", column: "inactiveMemberIgnoreTimeout"},
+    welcomeMessageEnabled: {type: "boolean", default: true, column: "welcomeMessageEnabled"},
+    welcomeMessageText: {type: "text", default: defaultWelcomeMessage, column: "welcomeMessageText"},
+
+    urlWhitelist: {type: "json", default: []},
+    companyDomainWhitelist: {type: "json", default: []},
+    blacklist: {type: "json", default: []},
+    whitelist: {type: "json", default: []},
+    blockedCountryCodes: {type: "json", default: []},
+    blockDataCenter: {type: "boolean", default: true},
+    ipSecApiKey: {type: "text", default: null},
+    blockSatelite: {type: "boolean", default: true},
+    blockCrawler: {type: "boolean", default: true},
+    blockBogon: {type: "boolean", default: true},
+    blockProxy: {type: "boolean", default: true},
+    blockVPN: {type: "boolean", default: true},
+    blockTor: {type: "boolean", default: true},
+    blockAbuser: {type: "boolean", default: true},
+
+    userSlowmode: {type: "number", default: 0},
+    userSlowmodeDuration: {type: "text", default: "2 minutes"},
+    actionRateLimit: {type: "number", default: 0},
+    recordHistory: {type: "text", default: "14 days"},
+
+    allowXSSTesting: {type: "boolean", default: false},
+    displayName: {type: "text", default: "BANNED"},
+    displayMessageNotice: {type: "text", default: '<span class="content-hidden">[ Content hidden ]</span>'},
+    ipBanDuration: {type: "text", default: "10 minutes"},
+    memberListHideBanned: {type: "boolean", default: true},
+
+    contactEmail: {type: "text", default: null},
+    contactWebsite: {type: "text", default: null},
+    contactReddit: {type: "text", default: null},
+    contactDiscord: {type: "text", default: null},
+    contactGithub: {type: "text", default: null},
+    contactSignal: {type: "text", default: null},
+    contactOwner: {type: "json", default: {name: ""}},
+
+    discoveryEnabled: {type: "boolean", default: true},
+    discoveryNetworkSyncing: {type: "boolean", default: true},
+    discoveryDefaultStatus: {type: "text", default: "verified"},
+    discoveryHosts: {type: "json", default: []},
 };
 
-const BOOLEAN_SERVER_COLUMNS = new Set([
-    "registration_enabled",
-    "reportsEnabled",
-    "showMemberCountryCodes",
-    "welcomeMessageEnabled",
-]);
+function encodeSettingValue(value) {
+    return JSON.stringify(value);
+}
 
-const JSON_SERVER_COLUMNS = new Set([
-    "slotsIpWhitelist",
-    "uploadFileTypes",
-]);
+function decodeSettingValue(value) {
+    if (value === null || value === undefined) return value;
+    if (typeof value !== "string") return value;
+    try {
+        return JSON.parse(value);
+    } catch {
+        return value;
+    }
+}
 
-const SERVER_COLUMNS = new Set([
-    "name",
-    "description",
-    "setup",
-    "banner_url",
-    "icon",
-    "about",
-    "homeTitle",
-    "homeSubtitle",
-    "port",
-    "url",
-    "maxUploadStorageMb",
-    "messengerDefaultFileUploadLimitMB",
-    "maxDmParticipants",
-    "slots",
-    "reserved",
-    "slotsIpWhitelist",
-    "pow_difficulty",
-    "registration_enabled",
-    "maxLoginAttempts",
-    "defaultChannel",
-    "countryCode",
-    "messageLoadLimit",
-    "reportsEnabled",
-    "uploadFileTypes",
-    "rateLimit",
-    "dropInterval",
-    "defaultTheme",
-    "showMemberCountryCodes",
-    "inactiveMemberIgnoreTimeout",
-    "welcomeMessageEnabled",
-    "welcomeMessageText",
-]);
+async function readSettingValue(serverId, settingKey) {
+    const rows = await queryDatabase(
+        `SELECT value
+         FROM serversettings
+         WHERE serverId = ? AND settingKey = ? LIMIT 1`,
+        [serverId, settingKey],
+    );
+    if (rows.length === 0) return undefined;
+    return decodeSettingValue(rows[0].value);
+}
 
-const SERVER_COLUMN_ALIASES = {
-    banner: "banner_url",
-    maxUploadStorage: "maxUploadStorageMb",
-    powDifficulty: "pow_difficulty",
-    registrationEnabled: "registration_enabled",
-    "serverinfo.name": "name",
-    "serverinfo.description": "description",
-    "serverinfo.setup": "setup",
-    "serverinfo.port": "port",
-    "serverinfo.messenger.defaultFileUploadLimit": "messengerDefaultFileUploadLimitMB",
-    "serverinfo.dms.maxParticipants": "maxDmParticipants",
-    "serverinfo.maxUploadStorage": "maxUploadStorageMb",
-    "serverinfo.maxUploadStorageMb": "maxUploadStorageMb",
-    "serverinfo.slots.limit": "slots",
-    "serverinfo.slots.reserved": "reserved",
-    "serverinfo.slots.ipWhitelist": "slotsIpWhitelist",
-    "serverinfo.pow.difficulty": "pow_difficulty",
-    "serverinfo.registration.enabled": "registration_enabled",
-    "serverinfo.login.maxLoginAttempts": "maxLoginAttempts",
-    "serverinfo.defaultChannel": "defaultChannel",
-    "serverinfo.countryCode": "countryCode",
-    "serverinfo.messageLoadLimit": "messageLoadLimit",
-    "serverinfo.uploadFileTypes": "uploadFileTypes",
-    "serverinfo.rateLimit": "rateLimit",
-    "serverinfo.dropInterval": "dropInterval",
-    "serverinfo.defaultTheme": "defaultTheme",
-    "serverinfo.reports.enabled": "reportsEnabled",
-    "serverinfo.system.members.allowCountryCode": "showMemberCountryCodes",
-    "serverinfo.system.members.ignoreTimeout": "inactiveMemberIgnoreTimeout",
-    "serverinfo.system.welcome.enabled": "welcomeMessageEnabled",
-    "serverinfo.system.welcome.message": "welcomeMessageText",
-    "serverinfo.banner": "banner_url",
-    "serverinfo.icon": "icon",
-    "serverinfo.about": "about",
-    "serverinfo.home.title": "homeTitle",
-    "serverinfo.home.subtitle": "homeSubtitle",
-    "app.url.dcts": "url",
-    "url": "url",
-};
-
-const NESTED_SETTING_COLUMNS = {
-    "moderation.ip.urlWhitelist": ["ip", "urlWhitelist", "json"],
-    "moderation.ip.companyDomainWhitelist": ["ip", "companyDomainWhitelist", "json"],
-    "moderation.ip.blacklist": ["ip", "blacklist", "json"],
-    "moderation.ip.whitelist": ["ip", "whitelist", "json"],
-    "moderation.ip.blockedCountryCodes": ["ip", "blockedCountryCodes", "json"],
-    "moderation.ip.blockDataCenter": ["ip", "blockDataCenter", "boolean"],
-    "moderation.ip.blockSatelite": ["ip", "blockSatelite", "boolean"],
-    "moderation.ip.blockCrawler": ["ip", "blockCrawler", "boolean"],
-    "moderation.ip.blockBogon": ["ip", "blockBogon", "boolean"],
-    "moderation.ip.blockProxy": ["ip", "blockProxy", "boolean"],
-    "moderation.ip.blockVPN": ["ip", "blockVPN", "boolean"],
-    "moderation.ip.blockTor": ["ip", "blockTor", "boolean"],
-    "moderation.ip.blockAbuser": ["ip", "blockAbuser", "boolean"],
-    "moderation.ratelimit.actions.user_slowmode": ["ratelimit", "user_slowmode", "number"],
-    "moderation.ratelimit.actions.user_slowmode_duration": ["ratelimit", "user_slowmode_duration", "text"],
-    "moderation.ratelimit.actions.ratelimit": ["ratelimit", "ratelimit", "number"],
-    "moderation.ratelimit.record_history": ["ratelimit", "record_history", "text"],
-    "moderation.bans.allowXSSTesting": ["bans", "allowXSSTesting", "boolean"],
-    "moderation.bans.displayName": ["bans", "displayName", "text"],
-    "moderation.bans.displayMessageNotice": ["bans", "displayMessageNotice", "text"],
-    "moderation.bans.ipBanDuration": ["bans", "ipBanDuration", "text"],
-    "moderation.bans.memberListHideBanned": ["bans", "memberListHideBanned", "boolean"],
-    "instance.contact.email": ["contact", "email", "text"],
-    "instance.contact.website": ["contact", "website", "text"],
-    "instance.contact.reddit": ["contact", "reddit", "text"],
-    "instance.contact.discord": ["contact", "discord", "text"],
-    "instance.contact.github": ["contact", "github", "text"],
-    "instance.contact.signal": ["contact", "signal", "text"],
-    "instance.contact.owner": ["contact", "owner", "json"],
-    "discovery.enabled": ["discovery", "enabled", "boolean"],
-    "discovery.networkSyncing": ["discovery", "networkSyncing", "boolean"],
-    "discovery.defaultStatus": ["discovery", "defaultStatus", "text"],
-    "discovery.hosts": ["discovery", "hosts", "json"],
-};
+async function writeSettingValue(serverId, settingKey, value) {
+    await queryDatabase(
+        `INSERT INTO serversettings (serverId, settingKey, value)
+         VALUES (?, ?, ?) ON DUPLICATE KEY
+        UPDATE value = VALUES(value)`,
+        [serverId, settingKey, encodeSettingValue(value)],
+    );
+}
 
 let activeServer = null;
 
 export function normalizeServerId(serverId) {
     const id = String(serverId ?? "").trim();
-    if (!SERVER_ID_PATTERN.test(id)) throw new Error(`Invalid server id: ${serverId}`);
+    if (!serverIdPattern.test(id)) throw new Error(`Invalid server id: ${serverId}`);
     return id;
 }
 
@@ -203,45 +178,6 @@ function cleanRow(row) {
     return copy;
 }
 
-function serverSettingPath(setting) {
-    return String(setting)
-        .trim()
-        .replace(/^serverinfo\./, "");
-}
-
-function resolveServerColumn(settingPath) {
-    return SERVER_COLUMN_ALIASES[settingPath]
-        ?? SERVER_COLUMN_ALIASES[`serverinfo.${settingPath}`]
-        ?? settingPath;
-}
-
-function settingUpdateObject(settingPath, value) {
-    const result = {};
-    const keys = settingPath.split(".").filter(Boolean);
-    let target = result;
-
-    for (let index = 0; index < keys.length; index += 1) {
-        const key = keys[index];
-        if (index === keys.length - 1) target[key] = value;
-        else target = target[key] ??= {};
-    }
-
-    return result;
-}
-
-async function syncActiveServerConfig(serverId, settings = null, server = null) {
-    const id = normalizeServerId(serverId);
-    if (!activeServer || activeServer.id !== id) return false;
-
-    const serverRow = server ?? await getServer(id);
-    if (!serverRow) return false;
-
-    const {serverconfig} = await import("./init/config.mjs");
-    applyServerToConfig(serverconfig, serverRow, settings);
-    activeServer = {...activeServer, ...serverRow, id};
-    return true;
-}
-
 function toDatabaseValue(value, type) {
     if (value === null || value === undefined) return value;
     if (type === "json") return JSON.stringify(value);
@@ -256,18 +192,6 @@ function fromDatabaseValue(value, type) {
     if (type === "boolean") return value === true || value === 1 || value === "1";
     if (type === "number") return Number(value);
     return value;
-}
-
-async function createSettingRows(serverId) {
-    for (const type of Object.keys(SETTING_TABLES)) {
-        await queryDatabase(
-            `INSERT INTO \`${SETTING_TABLES[type]}\` (id, serverId)
-             VALUES (?, ?) ON DUPLICATE KEY
-            UPDATE serverId =
-            VALUES (serverId)`,
-            [settingRowId(serverId, type), serverId],
-        );
-    }
 }
 
 function roleDatabaseId(serverId, roleId) {
@@ -430,7 +354,6 @@ export async function createServer(serverId = "0", data = {}) {
     const id = normalizeServerId(serverId);
     const existing = await getServer(id);
     if (existing) {
-        await createSettingRows(id);
         await createServerRolesAndGroups(id);
         return existing;
     }
@@ -461,23 +384,22 @@ export async function createServer(serverId = "0", data = {}) {
         countryCode: data.countryCode ?? null,
         messageLoadLimit: Number(data.messageLoadLimit ?? 50),
         reportsEnabled: data.reportsEnabled ?? 1,
-        uploadFileTypes: JSON.stringify(data.uploadFileTypes ?? DEFAULT_UPLOAD_FILE_TYPES),
+        uploadFileTypes: JSON.stringify(data.uploadFileTypes ?? defaultUploadFileTypes),
         rateLimit: Number(data.rateLimit ?? 512),
         dropInterval: Number(data.dropInterval ?? 5),
         defaultTheme: data.defaultTheme ?? "default",
         showMemberCountryCodes: data.showMemberCountryCodes ?? 1,
         inactiveMemberIgnoreTimeout: data.inactiveMemberIgnoreTimeout ?? "30 days",
         welcomeMessageEnabled: data.welcomeMessageEnabled ?? 1,
-        welcomeMessageText: data.welcomeMessageText ?? DEFAULT_WELCOME_MESSAGE,
+        welcomeMessageText: data.welcomeMessageText ?? defaultWelcomeMessage,
     };
 
     const columns = Object.keys(values);
     await queryDatabase(
-        `INSERT INTO servers (id, ${columns.map(column => `\`${column}\``).join(", ")})
+        `INSERT INTO servers (id, ${columns.map(column => column).join(", ")})
          VALUES (?, ${columns.map(() => "?").join(", ")})`,
         [id, ...columns.map(column => values[column])],
     );
-    await createSettingRows(id);
     await createServerRolesAndGroups(id);
 
     return await getServer(id);
@@ -488,43 +410,17 @@ export async function getServerSettings(serverId = getActiveServerId()) {
     const server = await getServer(id);
     if (!server) return null;
 
-    const serverRow = cleanRow(server);
-    serverRow.id = String(server.id);
-    const result = {
-        server: serverRow,
-        moderation: {},
-        instance: {contact: {}},
-        discovery: {},
-        registrationCodes: [],
-    };
-
-    for (const [type, table] of Object.entries(SETTING_TABLES)) {
-        const rows = await queryDatabase(
-            `SELECT *
-             FROM \`${table}\`
-             WHERE serverId = ? LIMIT 1`,
-            [id],
-        );
-        const row = cleanRow(rows[0]);
-        if (!row) continue;
-
-        if (type === "contact") result.instance.contact = row;
-        else if (type === "ratelimit") {
-            result.moderation.ratelimit = {
-                actions: {
-                    user_slowmode: row.user_slowmode,
-                    user_slowmode_duration: row.user_slowmode_duration,
-                    ratelimit: row.ratelimit,
-                },
-                record_history: row.record_history,
-            };
-        } else if (type === "discovery") {
-            result.discovery = row;
-            result.moderation.discovery = row;
+    const result = {};
+    for (const [settingKey, definition] of Object.entries(settingsDefinition)) {
+        if (definition.column) {
+            result[settingKey] = fromDatabaseValue(server[definition.column], definition.type);
         } else {
-            result.moderation[type] = row;
+            let value = await readSettingValue(id, settingKey);
+            if (value === undefined) value = definition.default;
+            result[settingKey] = value;
         }
     }
+    result.id = String(server.id);
 
     result.registrationCodes = await queryDatabase(
         "SELECT * FROM server_registration_codes WHERE serverId = ?",
@@ -536,26 +432,18 @@ export async function getServerSettings(serverId = getActiveServerId()) {
 
 export async function getServerSettingForServer(serverId, setting, fallback = undefined) {
     const id = normalizeServerId(serverId);
-    const settingPath = serverSettingPath(setting);
-    if (!settingPath) throw new Error(`Invalid server setting: ${setting}`);
+    if (setting === "id") return id;
 
-    if (settingPath === "id") return id;
+    const definition = settingsDefinition[setting];
+    if (!definition) throw new Error(`Unknown server setting: ${setting}`);
 
-    const serverColumn = resolveServerColumn(settingPath);
-    if (SERVER_COLUMNS.has(serverColumn)) {
+    if (definition.column) {
         const server = await getServer(id);
-        if (!server || server[serverColumn] === undefined) return fallback;
-
-        await syncActiveServerConfig(id, null, server);
-        const valueType = JSON_SERVER_COLUMNS.has(serverColumn)
-            ? "json"
-            : BOOLEAN_SERVER_COLUMNS.has(serverColumn)
-                ? "boolean"
-                : "text";
-        return fromDatabaseValue(server[serverColumn], valueType);
+        if (!server || server[definition.column] === undefined) return fallback;
+        return fromDatabaseValue(server[definition.column], definition.type);
     }
 
-    if (settingPath === "registration.accessCodes") {
+    if (setting === "registrationCodes") {
         const rows = await queryDatabase(
             `SELECT code, expires, max_uses, createdBy
              FROM server_registration_codes
@@ -570,28 +458,12 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
                 createdBy: row.createdBy ?? null,
             },
         ]));
-        await syncActiveServerConfig(id, {registrationCodes: rows});
         return accessCodes;
     }
 
-    const nested = NESTED_SETTING_COLUMNS[settingPath];
-    if (!nested) throw new Error(`Unknown server setting: ${setting}`);
-
-    const [type, column, valueType] = nested;
-    const table = SETTING_TABLES[type];
-    const rows = await queryDatabase(
-        `SELECT ${mysql.escapeId(column)}
-         FROM ${mysql.escapeId(table)}
-         WHERE serverId = ? LIMIT 1`,
-        [id],
-    );
-    if (rows.length === 0 || rows[0][column] === undefined) return fallback;
-    const value = fromDatabaseValue(rows[0][column], valueType);
-    await syncActiveServerConfig(
-        id,
-        settingUpdateObject(settingPath, value),
-    );
-    return value;
+    const value = await readSettingValue(id, setting);
+    const resolved = value === undefined ? definition.default : value;
+    return resolved;
 }
 
 export async function getServerSetting(setting, fallback = undefined) {
@@ -600,53 +472,88 @@ export async function getServerSetting(setting, fallback = undefined) {
 
 export async function setServerSettingForServer(serverId, setting, value) {
     const id = normalizeServerId(serverId);
-    const settingPath = serverSettingPath(setting);
-    if (!settingPath || (!SERVER_COLUMNS.has(settingPath) && !SETTING_ID_PATTERN.test(settingPath))) {
-        throw new Error(`Invalid server setting: ${setting}`);
-    }
+    const definition = settingsDefinition[setting];
+    if (!definition) throw new Error(`Unknown server setting: ${setting}`);
 
-    const serverColumn = resolveServerColumn(settingPath);
-    if (SERVER_COLUMNS.has(serverColumn)) {
-        let databaseValue = value;
-        if (BOOLEAN_SERVER_COLUMNS.has(serverColumn)) databaseValue = toDatabaseValue(value, "boolean");
-        else if (JSON_SERVER_COLUMNS.has(serverColumn)) databaseValue = toDatabaseValue(value, "json");
-
+    if (definition.column) {
+        const databaseValue = toDatabaseValue(value, definition.type);
         await queryDatabase(
             `UPDATE servers
-             SET \`${serverColumn}\` = ?
+             SET ${definition.column} = ?
              WHERE id = ?`,
             [databaseValue, id],
         );
-        await syncActiveServerConfig(id);
         return await getServerSettings(id);
     }
 
-    const nested = NESTED_SETTING_COLUMNS[settingPath];
-    if (!nested) throw new Error(`Unknown server setting: ${setting}`);
-
-    const [type, column, valueType] = nested;
-    const table = SETTING_TABLES[type];
-    const databaseValue = toDatabaseValue(value, valueType);
-    await queryDatabase(
-        `INSERT INTO \`${table}\` (id, serverId, \`${column}\`)
-         VALUES (?, ?, ?) ON DUPLICATE KEY
-        UPDATE \`${column}\` =
-        VALUES (\`${column}\`)`,
-        [settingRowId(id, type), id, databaseValue],
-    );
-
-    await syncActiveServerConfig(
-        id,
-        settingUpdateObject(
-            settingPath,
-            fromDatabaseValue(databaseValue, valueType),
-        ),
-    );
+    await writeSettingValue(id, setting, value);
     return await getServerSettings(id);
 }
 
 export async function setServerSetting(setting, value) {
     return await setServerSettingForServer(getActiveServerId(), setting, value);
+}
+
+let activeSettings = {};
+
+export async function loadServerSettings(serverId = getActiveServerId()) {
+    const id = normalizeServerId(serverId);
+    const flat = {};
+
+    const server = await getServer(id);
+    if (server) {
+        for (const [key, definition] of Object.entries(settingsDefinition)) {
+            if (definition.column) {
+                flat[key] = fromDatabaseValue(server[definition.column], definition.type);
+            }
+        }
+    }
+
+    const rows = await queryDatabase(
+        "SELECT settingKey, value FROM serversettings WHERE serverId = ?",
+        [id],
+    );
+    for (const row of rows) {
+        flat[row.settingKey] = decodeSettingValue(row.value);
+    }
+
+    for (const [key, definition] of Object.entries(settingsDefinition)) {
+        if (flat[key] === undefined) flat[key] = definition.default;
+    }
+
+    activeSettings = flat;
+}
+
+export function getSetting(setting, fallback = undefined) {
+    const definition = settingsDefinition[setting];
+    if (definition) {
+        if (setting in activeSettings) return activeSettings[setting];
+        if (definition.default !== undefined) return definition.default;
+    }
+
+    return fallback;
+}
+
+export async function setSetting(setting, value) {
+    const serverId = getActiveServerId();
+    const definition = settingsDefinition[setting];
+    if (!definition) throw new Error(`Unknown server setting: ${setting}`);
+
+    if (definition.column) {
+        const databaseValue = toDatabaseValue(value, definition.type);
+        await queryDatabase(
+            `UPDATE servers
+             SET ${definition.column} = ?
+             WHERE id = ?`,
+            [databaseValue, serverId],
+        );
+        activeSettings[setting] = value;
+        return value;
+    }
+
+    await writeSettingValue(serverId, setting, value);
+    activeSettings[setting] = value;
+    return value;
 }
 
 export async function setServerSettings(serverId, settings = {}) {
@@ -833,19 +740,31 @@ export async function getServerGroups(serverId) {
 export async function getServerRuntimeConfig(serverId, globalConfig) {
     const id = normalizeServerId(serverId);
     await createServer(id);
-    const settings = await getServerSettings(id);
-    if (!settings) throw new Error(`Server ${id} does not exist`);
 
     const server = await getServer(id);
+    if (!server) throw new Error(`Server ${id} does not exist`);
     const globalInfo = globalConfig?.serverinfo ?? {};
+    const registrationCodes = await queryDatabase(
+        "SELECT code, expires, max_uses, createdBy FROM server_registration_codes WHERE serverId = ?",
+        [id],
+    );
     const config = {
         serverinfo: {
             sql: {...globalInfo.sql},
             livekit: globalInfo.livekit,
             ssl: globalInfo.ssl,
+            registration: {
+                accessCodes: Object.fromEntries(registrationCodes.map(row => [
+                    row.code,
+                    {
+                        expires: Number(row.expires),
+                        maxUses: Number(row.max_uses),
+                        createdBy: row.createdBy ?? null,
+                    },
+                ])),
+            },
             app: {
                 ...globalInfo.app,
-                // DCTS URLs are server-scoped; only shared service URLs come from config.json.
                 url: {
                     livekit: globalInfo.app?.url?.livekit,
                     dcts: server.url,
@@ -860,140 +779,25 @@ export async function getServerRuntimeConfig(serverId, globalConfig) {
         mutelist: {},
     };
 
-    applyServerToConfig(config, server, settings);
     config.runtime = {
         serverId: id,
     };
     return config;
 }
 
-function databaseBoolean(value) {
-    return value === true || value === 1 || value === "1" ? 1 : 0;
-}
-
 async function upsertConnectionRow(connection, table, row) {
     const columns = Object.keys(row);
     const updates = columns
         .filter(column => column !== "id")
-        .map(column => `${mysql.escapeId(column)} = VALUES(${mysql.escapeId(column)})`)
+        .map(column => `${column} = VALUES(${column})`)
         .join(", ");
     await connection.query(
-        `INSERT INTO \`${table}\`
-             (${columns.map(column => mysql.escapeId(column)).join(", ")})
+        `INSERT INTO ${table}
+             (${columns.map(column => column).join(", ")})
          VALUES (${columns.map(() => "?").join(", ")}) ON DUPLICATE KEY
         UPDATE ${updates}`,
         columns.map(column => row[column]),
     );
-}
-
-async function saveRuntimeServerRow(connection, config, serverId) {
-    const info = config.serverinfo ?? {};
-    const values = {
-        name: info.name ?? "DCTS Server",
-        description: info.description ?? "",
-        setup: Number(info.setup ?? 0),
-        banner_url: info.banner ?? null,
-        icon: info.icon ?? null,
-        about: info.about ?? null,
-        homeTitle: info.home?.title ?? info.name ?? null,
-        homeSubtitle: info.home?.subtitle ?? null,
-        port: Number(info.port) || 2052,
-        url: info.app?.url?.dcts ?? "localhost",
-        maxUploadStorageMb: Number(info.maxUploadStorageMb ?? info.maxUploadStorage) || 1024,
-        messengerDefaultFileUploadLimitMB: Number(info.messenger?.defaultFileUploadLimit) || 10,
-        maxDmParticipants: Number(info.dms?.maxParticipants) || 10,
-        slots: Number(info.slots?.limit) || 100,
-        reserved: Number(info.slots?.reserved) || 4,
-        slotsIpWhitelist: JSON.stringify(info.slots?.ipWhitelist ?? []),
-        pow_difficulty: Number(info.pow?.difficulty) || 4,
-        registration_enabled: databaseBoolean(info.registration?.enabled),
-        maxLoginAttempts: Number(info.login?.maxLoginAttempts) || 5,
-        defaultChannel: String(info.defaultChannel ?? "0"),
-        countryCode: info.countryCode ?? null,
-        messageLoadLimit: Number(info.messageLoadLimit) || 50,
-        reportsEnabled: databaseBoolean(info.reports?.enabled),
-        uploadFileTypes: JSON.stringify(info.uploadFileTypes ?? {}),
-        rateLimit: Number(info.rateLimit) || 512,
-        dropInterval: Number(info.dropInterval) || 5,
-        defaultTheme: info.defaultTheme ?? "default",
-        showMemberCountryCodes: databaseBoolean(info.system?.members?.allowCountryCode),
-        inactiveMemberIgnoreTimeout: info.system?.members?.ignoreTimeout ?? "30 days",
-        welcomeMessageEnabled: databaseBoolean(info.system?.welcome?.enabled),
-        welcomeMessageText: info.system?.welcome?.message ?? DEFAULT_WELCOME_MESSAGE,
-    };
-    const columns = Object.keys(values);
-    await connection.query(
-        `UPDATE servers
-         SET ${columns.map(column => `${mysql.escapeId(column)} = ?`).join(", ")}
-         WHERE id = ?`,
-        [...columns.map(column => values[column]), serverId],
-    );
-}
-
-async function saveRuntimeSettings(connection, config, serverId) {
-    const info = config.serverinfo ?? {};
-    const moderation = info.moderation ?? {};
-    const ip = moderation.ip ?? {};
-    const ratelimit = moderation.ratelimit ?? {};
-    const actions = ratelimit.actions ?? {};
-    const bans = moderation.bans ?? {};
-    const contact = info.instance?.contact ?? {};
-    const discovery = info.discovery ?? {};
-
-    await upsertConnectionRow(connection, "server_settings_moderation_ip", {
-        id: settingRowId(serverId, "ip"),
-        serverId,
-        urlWhitelist: JSON.stringify(ip.urlWhitelist ?? []),
-        companyDomainWhitelist: JSON.stringify(ip.companyDomainWhitelist ?? []),
-        blacklist: JSON.stringify(ip.blacklist ?? []),
-        whitelist: JSON.stringify(ip.whitelist ?? []),
-        blockedCountryCodes: JSON.stringify(ip.blockedCountryCodes ?? []),
-        blockDataCenter: databaseBoolean(ip.blockDataCenter),
-        blockSatelite: databaseBoolean(ip.blockSatelite),
-        blockCrawler: databaseBoolean(ip.blockCrawler),
-        blockBogon: databaseBoolean(ip.blockBogon),
-        blockProxy: databaseBoolean(ip.blockProxy),
-        blockVPN: databaseBoolean(ip.blockVPN),
-        blockTor: databaseBoolean(ip.blockTor),
-        blockAbuser: databaseBoolean(ip.blockAbuser),
-    });
-    await upsertConnectionRow(connection, "server_settings_moderation_ratelimit", {
-        id: settingRowId(serverId, "ratelimit"),
-        serverId,
-        user_slowmode: Number(actions.user_slowmode) || 0,
-        user_slowmode_duration: actions.user_slowmode_duration ?? "2 minutes",
-        record_history: ratelimit.record_history ?? "14 days",
-        ratelimit: Number(actions.ratelimit) || 0,
-    });
-    await upsertConnectionRow(connection, "server_settings_moderation_bans", {
-        id: settingRowId(serverId, "bans"),
-        serverId,
-        allowXSSTesting: databaseBoolean(bans.allowXSSTesting),
-        displayName: bans.displayName ?? "Banned",
-        displayMessageNotice: bans.displayMessageNotice
-            ?? '<span class="content-hidden">[ Content hidden ]</span>',
-        ipBanDuration: bans.ipBanDuration ?? "10 minutes",
-        memberListHideBanned: databaseBoolean(bans.memberListHideBanned),
-    });
-    await upsertConnectionRow(connection, "server_settings_contact", {
-        id: settingRowId(serverId, "contact"),
-        serverId,
-        email: contact.email ?? null,
-        website: contact.website ?? null,
-        reddit: contact.reddit ?? null,
-        discord: contact.discord ?? null,
-        github: contact.github ?? null,
-        signal: contact.signal ?? null,
-        owner: JSON.stringify(contact.owner ?? {name: ""}),
-    });
-    await upsertConnectionRow(connection, "server_settings_discovery", {
-        id: settingRowId(serverId, "discovery"),
-        serverId,
-        enabled: databaseBoolean(discovery.enabled),
-        networkSyncing: databaseBoolean(discovery.networkSyncing),
-        defaultStatus: discovery.defaultStatus ?? "verified",
-        hosts: JSON.stringify(discovery.hosts ?? []),
-    });
 }
 
 async function saveRuntimeRoles(connection, config, serverId) {
@@ -1157,8 +961,6 @@ export async function saveServerRuntimeConfig(config, targetServerId = config.ru
     });
     try {
         await connection.beginTransaction();
-        await saveRuntimeServerRow(connection, config, serverId);
-        await saveRuntimeSettings(connection, config, serverId);
         await saveRuntimeRoles(connection, config, serverId);
         await saveRuntimeGroups(connection, config, serverId);
         await saveRuntimeRegistrationCodes(connection, config, serverId);
@@ -1190,124 +992,6 @@ function parseJson(value, fallback) {
     } catch {
         return fallback;
     }
-}
-
-function setIfPresent(target, key, value) {
-    if (value !== undefined && value !== null) target[key] = value;
-}
-
-function isSafeMergeKey(key) {
-    return key !== "__proto__" && key !== "constructor" && key !== "prototype";
-}
-
-function mergeDefined(target, source) {
-    if (!source || typeof source !== "object" || Array.isArray(source)) return target;
-    target ??= {};
-    for (const [key, value] of Object.entries(source)) {
-        if (!isSafeMergeKey(key)) continue;
-        if (value && typeof value === "object" && !Array.isArray(value)) {
-            target[key] = mergeDefined(target[key], value);
-        } else if (value !== undefined) {
-            target[key] = value;
-        }
-    }
-    return target;
-}
-
-export function applyServerToConfig(config, server, settings = null) {
-    if (!config?.serverinfo || !server) return config;
-
-    const info = config.serverinfo;
-    info.name = server.name ?? info.name;
-    setIfPresent(info, "description", server.description);
-    setIfPresent(info, "setup", server.setup);
-    setIfPresent(info, "port", server.port);
-    setIfPresent(info, "defaultChannel", server.defaultChannel);
-    setIfPresent(info, "countryCode", server.countryCode);
-    setIfPresent(info, "messageLoadLimit", server.messageLoadLimit);
-    setIfPresent(info, "maxUploadStorageMb", server.maxUploadStorageMb);
-    setIfPresent(info, "rateLimit", server.rateLimit);
-    setIfPresent(info, "dropInterval", server.dropInterval);
-    setIfPresent(info, "defaultTheme", server.defaultTheme);
-    setIfPresent(info, "banner", server.banner_url);
-    setIfPresent(info, "icon", server.icon);
-    setIfPresent(info, "about", server.about);
-
-    info.messenger ??= {};
-    setIfPresent(info.messenger, "defaultFileUploadLimit", server.messengerDefaultFileUploadLimitMB);
-    setIfPresent(info, "messengerDefaultFileUploadLimitMb", server.messengerDefaultFileUploadLimitMB);
-    info.dms ??= {};
-    setIfPresent(info.dms, "maxParticipants", server.maxDmParticipants);
-    info.slots ??= {};
-    setIfPresent(info.slots, "limit", server.slots);
-    setIfPresent(info.slots, "reserved", server.reserved);
-    info.slots.ipWhitelist = parseJson(server.slotsIpWhitelist, info.slots.ipWhitelist ?? []);
-    info.pow ??= {};
-    setIfPresent(info.pow, "difficulty", server.pow_difficulty);
-    info.login ??= {};
-    setIfPresent(info.login, "maxLoginAttempts", server.maxLoginAttempts);
-    info.registration ??= {};
-    if (server.registration_enabled !== undefined) {
-        info.registration.enabled = server.registration_enabled === true
-            || server.registration_enabled === 1
-            || server.registration_enabled === "1";
-    }
-    info.uploadFileTypes = parseJson(server.uploadFileTypes, info.uploadFileTypes);
-
-    info.system ??= {};
-    info.system.members ??= {};
-    if (server.showMemberCountryCodes !== undefined) {
-        info.system.members.allowCountryCode = server.showMemberCountryCodes === true
-            || server.showMemberCountryCodes === 1
-            || server.showMemberCountryCodes === "1";
-    }
-    setIfPresent(info.system.members, "ignoreTimeout", server.inactiveMemberIgnoreTimeout);
-    info.system.welcome ??= {};
-    if (server.welcomeMessageEnabled !== undefined) {
-        info.system.welcome.enabled = server.welcomeMessageEnabled === true
-            || server.welcomeMessageEnabled === 1
-            || server.welcomeMessageEnabled === "1";
-    }
-    info.system.welcome.message = server.welcomeMessageText ?? DEFAULT_WELCOME_MESSAGE;
-    info.reports ??= {};
-    if (server.reportsEnabled !== undefined) {
-        info.reports.enabled = server.reportsEnabled === true
-            || server.reportsEnabled === 1
-            || server.reportsEnabled === "1";
-    }
-
-    info.home ??= {};
-    setIfPresent(info.home, "title", server.homeTitle ?? server.name);
-    setIfPresent(info.home, "subtitle", server.homeSubtitle);
-    setIfPresent(info.home, "about", server.about);
-    setIfPresent(info.home, "banner_url", server.banner_url);
-
-    info.app ??= {};
-    info.app.url ??= {};
-    setIfPresent(info.app.url, "dcts", server.url);
-
-    if (settings) {
-        if (settings.moderation) info.moderation = mergeDefined(info.moderation, settings.moderation);
-        if (settings.instance?.contact) {
-            info.instance ??= {};
-            info.instance.contact = mergeDefined(info.instance.contact, settings.instance.contact);
-        }
-        if (settings.discovery) info.discovery = mergeDefined(info.discovery, settings.discovery);
-        if (Array.isArray(settings.registrationCodes)) {
-            info.registration.accessCodes = Object.fromEntries(
-                settings.registrationCodes.map(row => [
-                    row.code,
-                    {
-                        expires: Number(row.expires),
-                        maxUses: Number(row.max_uses),
-                        createdBy: row.createdBy ?? null,
-                    },
-                ]),
-            );
-        }
-    }
-
-    return config;
 }
 
 export function getServerUploadDirectory(serverId = getActiveServerId()) {

@@ -1,7 +1,6 @@
-
 import { hasPermission } from "../functions/chat/main.mjs";
 import { validateMemberId } from "../functions/main.mjs";
-import {saveConfig, serverconfig} from "../functions/init/config.mjs";
+import {setSetting} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     // socket.on code here
@@ -12,8 +11,7 @@ export default (io) => (socket) => {
             if (await hasPermission(member.id, "manageUploads")) {
                 try {
                     const maxUploadStorage = member.maxLocalUploadMb ?? member.maxLocalUpload;
-                    serverconfig.serverinfo.maxUploadStorageMb = maxUploadStorage;
-                    saveConfig(serverconfig);
+                    await setSetting("maxUploadStorageMb", maxUploadStorage);
 
                     response({ type: "success", msg: "Settings saved successfully, please try to upload a profile picture to see if it works." })
                 }

@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../servers.mjs";
 import path from "path";
 import {serverconfig} from "./config.mjs";
 //import {versionCode} from "../../../index.mjs";
@@ -18,7 +19,7 @@ export let server = null;
 let nodeArgs = workerData?.args ?? process.argv.slice(2);
 
 export function getWebPort(){
-    return getActiveServer()?.port ?? process.env.PORT ?? serverconfig?.serverinfo?.port;
+    return getActiveServer()?.port ?? process.env.PORT ?? getSetting("port");
 }
 
 export function skipCaddy(){
@@ -39,8 +40,8 @@ export async function initWebserver(onStarted = null){
 
             return [
                 ["server.home.banner_url", () => serverconfig?.serverinfo?.home?.banner_url],
-                ["server.home.title", () => serverconfig?.serverinfo?.home?.title],
-                ["server.home.subtitle", () => serverconfig?.serverinfo?.home?.subtitle],
+                ["server.home.title", () => getSetting("homeTitle")],
+                ["server.home.subtitle", () => getSetting("homeSubtitle")],
                 ["server.home.about", () => serverconfig?.serverinfo?.home?.about],
 
                 // vc
@@ -48,11 +49,11 @@ export async function initWebserver(onStarted = null){
 
                 //["version", () => versionCode],
                 ["random", () => generateId(20)],
-                ["default_theme", () => serverconfig?.serverinfo?.defaultTheme || "default.css"],
+                ["default_theme", () => getSetting("defaultTheme") || "default.css"],
 
                 ["meta.page.title", () => getMetaTitle(group, category, channel)],
                 ["meta.page.description", () => getMetaDescription(group, category, channel)],
-                ["server.name", () => serverconfig?.serverinfo?.name || "No Server Name found"],
+                ["server.name", () => getSetting("name") || "No Server Name found"],
                 ["server_id", () => getActiveServerId()],
                 ["group", () => serverconfig?.groups?.[group]?.info?.name || "No Group Provided"],
                 ["category", () => serverconfig?.groups?.[group]?.channels.categories[category].info.name || "No Category Provided"],
@@ -138,9 +139,9 @@ export async function installWebLibs(){
 function getMetaTitle(groupId, categoryId, channelId) {
     try {
         let channelName = serverconfig.groups[groupId].channels.categories[categoryId].channel[channelId].name;
-        return `Chat ${ channelName ? `in #${channelName} » ${serverconfig.serverinfo.name}` : `on ${serverconfig.serverinfo.name}`}`;
+        return `Chat ${ channelName ? `in #${channelName} » ${getSetting("name")}` : `on ${getSetting("name")}`}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }
 
@@ -166,24 +167,24 @@ function getMetaDescription(groupId, categoryId, channelId) {
 
 function getChannelSpecificDescription(groupId, categoryId, channelId) {
     try {
-        return `Join the conversation on ${serverconfig.serverinfo.name} and chat in #${serverconfig.groups[groupId].channels.categories[categoryId].channel[channelId].name}`;
+        return `Join the conversation on ${getSetting("name")} and chat in #${serverconfig.groups[groupId].channels.categories[categoryId].channel[channelId].name}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }
 
 function getCategorySpecificDescription(groupId, categoryId) {
     try {
-        return `Check out #${serverconfig.groups[groupId].channels.categories[categoryId].info.name} on ${serverconfig.serverinfo.name}`;
+        return `Check out #${serverconfig.groups[groupId].channels.categories[categoryId].info.name} on ${getSetting("name")}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }
 
 function getGroupSpecificDescription(groupId, categoryId) {
     try {
-        return `Check out ${serverconfig.groups[groupId].info.name} on ${serverconfig.serverinfo.name}`;
+        return `Check out ${serverconfig.groups[groupId].info.name} on ${getSetting("name")}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }

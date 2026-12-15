@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../servers.mjs";
 /*
     The functions here are basically the "core" of the chat app on the server side.
  */
@@ -322,7 +323,7 @@ export async function shouldIgnoreMember(member){
     }
 
     if (!member?.lastOnline) return false;
-    return new Date(member?.lastOnline) <= getNewDate(`-${serverconfig.serverinfo.system.members.ignoreTimeout}`);
+    return new Date(member?.lastOnline) <= getNewDate(`-${getSetting("inactiveMemberIgnoreTimeout")}`);
 }
 
 export async function checkIpCache(ip){

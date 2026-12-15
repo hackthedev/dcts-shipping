@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "./servers.mjs";
 import {io} from "./init/sockets.mjs"
 import {generateGid, getNewDate, hasPermission, resolveGroupByChannelId,} from "./chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger"
@@ -407,19 +408,19 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     }
 
     // get the actual slot limits for the user / admin case
-    let userSlotLimit = parseInt(serverconfig.serverinfo.slots.limit)
-    let reservedSlotLimit = parseInt(serverconfig.serverinfo.slots.limit) + parseInt(serverconfig.serverinfo.slots.reserved)
+    let userSlotLimit = parseInt(getSetting("slots"))
+    let reservedSlotLimit = parseInt(getSetting("slots")) + parseInt(getSetting("reserved"))
 
     // logic to check for normal members
     if (connectedClients > userSlotLimit &&
-        (!serverconfig.serverinfo.slots.ipWhitelist.includes(ip) &&
+        (!getSetting("slotsIpWhitelist").includes(ip) &&
             canBypassWithRoles == false)
     ) {
         // if we did let them know
         sendMessageToUser(socket.id, JSON.parse(
             `{
                     "title": "Slot Limit reached!",
-                    "message": "The slot limit of ${serverconfig.serverinfo.slots.limit} members was reached!",
+                    "message": "The slot limit of ${getSetting("slots")} members was reached!",
                     "buttons": {
                         "0": {
                             "text": "Ok",
@@ -440,14 +441,14 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     // logic to check for admins that could bypass the normal slot limit
     // and are allowed to use up the reserved ones
     if (connectedClients > reservedSlotLimit &&
-        (serverconfig.serverinfo.slots.ipWhitelist.includes(ip) ||
+        (getSetting("slotsIpWhitelist").includes(ip) ||
             canBypassWithRoles == true)
     ) {
         // if we did let them know
         sendMessageToUser(socket.id, JSON.parse(
             `{
                             "title": "Reserved Slot Limit reached!",
-                            "message": "The reserved slot limit of ${serverconfig.serverinfo.slots.reserved} members was reached!",
+                            "message": "The reserved slot limit of ${getSetting("reserved")} members was reached!",
                             "buttons": {
                                 "0": {
                                     "text": "Ok",
@@ -640,7 +641,7 @@ export function checkRateLimit(socket) {
         setRatelimit(ip, ratelimit[ip] + 1)
     }
 
-    if (ratelimit[ip] > serverconfig.serverinfo.rateLimit) {
+    if (ratelimit[ip] > getSetting("rateLimit")) {
         Logger.error("Limit exceeded");
 
         sendMessageToUser(socket.id, JSON.parse(
@@ -659,7 +660,7 @@ export function checkRateLimit(socket) {
 
         socket.disconnect();
 
-        banIp(socket, getNewDate(serverconfig.serverinfo.moderation.bans.ipBanDuration))
+        banIp(socket, getNewDate(getSetting("ipBanDuration")))
         Logger.info(`IP ${ip} was added to the blacklist for rate limit spam`);
 
         return;
@@ -672,7 +673,7 @@ export function checkRateLimit(socket) {
         } catch {
         }
 
-    }, serverconfig.serverinfo.dropInterval * 1000);
+    }, getSetting("dropInterval") * 1000);
 }
 
 export function limitString(text, limit) {
@@ -960,7 +961,7 @@ export async function anonymizeMember(member, shouldHide, isAdmin) {
         member.status = "";
         member.banner = "";
         member.aboutme = "";
-        member.name = isBanned ? `${serverconfig.serverinfo.moderation.bans.displayName}` : "Anon";
+        member.name = isBanned ? `${getSetting("displayName")}` : "Anon";
         member.joined = 0;
         member.isOnline = false;
         member.lastOnline = 0;
@@ -1034,8 +1035,8 @@ export async function anonymizeMessage(message, hideContentForMembers = false, i
             message.isAdmin = isAdmin;
         }
         else{
-            message.message = `${serverconfig.serverinfo.moderation.bans.displayMessageNotice}`
-            message.author.name = `${serverconfig.serverinfo.moderation.bans.displayName}`
+            message.message = `${getSetting("displayMessageNotice")}`
+            message.author.name = `${getSetting("displayName")}`
             message.author = await anonymizeMember(message.author, true, isAdmin);
             message.author.isBanned = true;
         }
@@ -1079,7 +1080,7 @@ export async function getCastingMemberObject(member) {
         "rowId"
     ]; // Keys to always delete
 
-    if(!serverconfig.serverinfo.system?.members?.allowCountryCode) keysToDelete.push("country_code");
+    if(!getSetting("showMemberCountryCodes")) keysToDelete.push("country_code");
 
     keysToDelete.forEach(key => {
         if (key in member) {

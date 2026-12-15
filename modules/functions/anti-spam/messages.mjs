@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../servers.mjs";
 
 import DateTools from "@hackthedev/datetools";
 import {getMemberLatestMessage} from "../chat/helper.mjs";
@@ -17,8 +18,8 @@ export async function getChannelRateLimit({
     const baseline = currentHourlyAverage;
 
 
-    let userSlowModeMultiplier = serverconfig.serverinfo.moderation.ratelimit.actions.user_slowmode
-    let rateLimitMultiplier = serverconfig.serverinfo.moderation.ratelimit.actions.ratelimit
+    let userSlowModeMultiplier = getSetting("userSlowmode")
+    let rateLimitMultiplier = getSetting("actionRateLimit")
 
     const hourStart = new Date();
     hourStart.setMinutes(0, 0, 0);
@@ -77,7 +78,7 @@ export async function getChannelRateLimit({
 export async function getChannelMessageFrequency({
                                                      room,
                                                      memberId = null,
-                                                     since = DateTools.getDateFromOffset(`-${serverconfig.serverinfo.moderation.ratelimit.record_history}`)
+                                                     since = DateTools.getDateFromOffset(`-${getSetting("recordHistory")}`)
                                                  }) {
 
     if (!(since instanceof Date) || isNaN(since.getTime())) {

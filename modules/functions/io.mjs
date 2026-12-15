@@ -193,7 +193,7 @@ export async function getMessageLogsById(msgId) {
     return logs;
 }
 
-export async function getSavedChatMessage(channelId, index = -1) {
+export async function getSavedChatMessage(channelId, index = -1, issuerId = null) {
     // add setting for checking if db storage should be used
 
     let group = resolveGroupByChannelId(channelId);
@@ -219,7 +219,7 @@ export async function getSavedChatMessage(channelId, index = -1) {
             if (message?.message) {
                 // new, enhanced message system
                 if (message?.author?.id) {
-                    message.author = await getCastingMemberObject( (await DCTS.Members.load(message.author.id)).toJSON() );
+                    message.author = await getCastingMemberObject( (await DCTS.Members.load(message.author.id, issuerId)).toJSON() );
                 }
 
                 // resolve the reply too

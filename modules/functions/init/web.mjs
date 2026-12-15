@@ -1,75 +1,32 @@
+import {getSetting, setSetting} from "../servers.mjs";
 import path from "path";
-import {projectConfig, serverconfig} from "./config.mjs";
+import {serverconfig} from "./config.mjs";
 //import {versionCode} from "../../../index.mjs";
 import {generateId} from "../main.mjs";
 import {resolveCategoryByChannelId, resolveGroupByChannelId} from "../chat/main.mjs";
 import ExpressStarter from "@hackthedev/express-starter";
 import Logger from "@hackthedev/terminal-logger";
 import FrontendLibs from "@hackthedev/frontend-libs";
-import CaddySdk from "@hackthedev/caddy-sdk";
-import {execSync} from "node:child_process";
+import fs from "fs";
+import {workerData} from "node:worker_threads";
+import {getActiveServer, getActiveServerId} from "../servers.mjs";
+import {createManagementProxyHandler} from "./managementAccess.mjs";
 
 export let starter = null;
 export let app = null;
 export let express = null;
 export let server = null;
-let nodeArgs = process.argv;
+let nodeArgs = workerData?.args ?? process.argv.slice(2);
 
 export function getWebPort(){
-    return process.env.PORT ?? serverconfig?.serverinfo?.port;
+    return getActiveServer()?.port ?? process.env.PORT ?? getSetting("port");
 }
 
 export function skipCaddy(){
     return nodeArgs?.includes("--skip-caddy")
 }
 
-export async function setupCaddy(){
-    if(skipCaddy()) return;
-
-    try{
-        const caddy = new CaddySdk("dcts");
-        await caddy.resetConfig();
-        let livekitConfig = await caddy.getConfig("livekit");
-        let dctsConfig = await caddy.getConfig("dcts");
-
-        if(!livekitConfig && serverconfig.serverinfo.livekit.url !== "localhost:7880"){
-            await caddy.setConfig("livekit",
-                `${serverconfig.serverinfo.livekit.url} {
-    reverse_proxy localhost:7880 {
-        transport http {
-            versions 1.1
-        }
-    }
-
-     header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        -Server
-    }
-}
-        `)
-        }
-        if(!dctsConfig && serverconfig?.serverinfo?.app?.url?.dcts !== "chat.example.com"){
-            await caddy.setConfig("dcts",
-                `${serverconfig.serverinfo.app.url.dcts} {
-    reverse_proxy 127.0.0.1:2052
-}
-        `)
-        }
-
-        execSync("caddy reload --config=/etc/caddy/Caddyfile");
-    }
-    catch(caddyEx){
-        Logger.error("Error while trying to setup caddy")
-        Logger.error(caddyEx);
-    }
-}
-
 export async function initWebserver(onStarted = null){
-    await setupCaddy();
-
     starter = new ExpressStarter()
     starter.registerErrorHandlers(); // avoid crashing and enable error logging
 
@@ -83,8 +40,8 @@ export async function initWebserver(onStarted = null){
 
             return [
                 ["server.home.banner_url", () => serverconfig?.serverinfo?.home?.banner_url],
-                ["server.home.title", () => serverconfig?.serverinfo?.home?.title],
-                ["server.home.subtitle", () => serverconfig?.serverinfo?.home?.subtitle],
+                ["server.home.title", () => getSetting("homeTitle")],
+                ["server.home.subtitle", () => getSetting("homeSubtitle")],
                 ["server.home.about", () => serverconfig?.serverinfo?.home?.about],
 
                 // vc
@@ -92,11 +49,12 @@ export async function initWebserver(onStarted = null){
 
                 //["version", () => versionCode],
                 ["random", () => generateId(20)],
-                ["default_theme", () => serverconfig?.serverinfo?.defaultTheme || "default.css"],
+                ["default_theme", () => getSetting("defaultTheme") || "default.css"],
 
                 ["meta.page.title", () => getMetaTitle(group, category, channel)],
                 ["meta.page.description", () => getMetaDescription(group, category, channel)],
-                ["server.name", () => serverconfig?.serverinfo?.name || "No Server Name found"],
+                ["server.name", () => getSetting("name") || "No Server Name found"],
+                ["server_id", () => getActiveServerId()],
                 ["group", () => serverconfig?.groups?.[group]?.info?.name || "No Group Provided"],
                 ["category", () => serverconfig?.groups?.[group]?.channels.categories[category].info.name || "No Category Provided"],
                 ["channel", () => serverconfig?.groups?.[group]?.channels?.categories?.[category]?.channel?.[channel]?.name || "No Channel Provided"],
@@ -106,14 +64,19 @@ export async function initWebserver(onStarted = null){
 
     // important for api and everything
     starter.app.use((req, res, next) => {
-        const origin = req.headers.origin;
+        const managementRequest = req.path.startsWith("/management/api");
+
+        res.set("Cache-Control", "no-store");
+
+        if (managementRequest) {
+            return next();
+        }
 
         res.header("Access-Control-Allow-Origin", "*");
         res.header("Vary", "Origin");
         res.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
         res.header("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] || "Content-Type, Authorization, X-Requested-With");
         res.header("Access-Control-Max-Age", "86400");
-        res.set("Cache-Control", "no-store");
 
         if (req.method === "OPTIONS") {
             return res.sendStatus(204);
@@ -125,6 +88,13 @@ export async function initWebserver(onStarted = null){
     app = starter.app;
     express = starter.express;
     server = starter.server;
+
+    if (workerData?.managementApiUrl) {
+        starter.app.use(
+            "/management/api",
+            createManagementProxyHandler(workerData.managementApiUrl),
+        );
+    }
 
     starter.app.use(
         starter.express.static(
@@ -138,6 +108,8 @@ export async function initWebserver(onStarted = null){
 export async function installWebLibs(){
     try{
         let libDir = path.join(path.resolve(), "public", "js", "libs");
+        if(!fs.existsSync(libDir)) fs.mkdirSync(libDir);
+
         const results = await FrontendLibs.installMultiple([
             { package: '@hackthedev/file-manager@1.0.0', path: libDir },
             { package: '@hackthedev/element-loader@latest', path: libDir },
@@ -167,9 +139,9 @@ export async function installWebLibs(){
 function getMetaTitle(groupId, categoryId, channelId) {
     try {
         let channelName = serverconfig.groups[groupId].channels.categories[categoryId].channel[channelId].name;
-        return `Chat ${ channelName ? `in #${channelName} » ${serverconfig.serverinfo.name}` : `on ${serverconfig.serverinfo.name}`}`;
+        return `Chat ${ channelName ? `in #${channelName} » ${getSetting("name")}` : `on ${getSetting("name")}`}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }
 
@@ -195,24 +167,24 @@ function getMetaDescription(groupId, categoryId, channelId) {
 
 function getChannelSpecificDescription(groupId, categoryId, channelId) {
     try {
-        return `Join the conversation on ${serverconfig.serverinfo.name} and chat in #${serverconfig.groups[groupId].channels.categories[categoryId].channel[channelId].name}`;
+        return `Join the conversation on ${getSetting("name")} and chat in #${serverconfig.groups[groupId].channels.categories[categoryId].channel[channelId].name}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }
 
 function getCategorySpecificDescription(groupId, categoryId) {
     try {
-        return `Check out #${serverconfig.groups[groupId].channels.categories[categoryId].info.name} on ${serverconfig.serverinfo.name}`;
+        return `Check out #${serverconfig.groups[groupId].channels.categories[categoryId].info.name} on ${getSetting("name")}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }
 
 function getGroupSpecificDescription(groupId, categoryId) {
     try {
-        return `Check out ${serverconfig.groups[groupId].info.name} on ${serverconfig.serverinfo.name}`;
+        return `Check out ${serverconfig.groups[groupId].info.name} on ${getSetting("name")}`;
     } catch {
-        return `Join the conversation on ${serverconfig.serverinfo.name}`;
+        return `Join the conversation on ${getSetting("name")}`;
     }
 }

@@ -1,8 +1,10 @@
 import crypto from "crypto";
-import fs from "fs";
+import {
+    getActiveServerId,
+    getServerUploadDirectory,
+} from "../../functions/servers.mjs";
 
-const UPLOAD_DIR = "./public/uploads";
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+export const UPLOAD_DIR = getServerUploadDirectory(getActiveServerId());
 
 function sha256(b) {
     return crypto.createHash("sha256").update(b).digest("hex");

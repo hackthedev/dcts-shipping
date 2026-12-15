@@ -463,7 +463,7 @@ class ChatManager {
         async function downloadTheme(theme) {
             if (!theme) throw new Error("Missing theme name for download");
 
-            let localThemeRes = await fetch(`/css/themes/${theme}/${theme}.css`)
+            let localThemeRes = await fetch(`/css/themes/{{server_id}}/${theme}/${theme}.css`)
             if (localThemeRes.status === 200) return true;
 
             showSystemMessage({
@@ -506,7 +506,7 @@ class ChatManager {
             document.head.appendChild(link);
         }
 
-        link.href = `/css/themes/${theme}/${theme}.css`;
+        link.href = `/css/themes/{{server_id}}/${theme}/${theme}.css`;
         console.log("Applied theme: ", theme)
     }
 
@@ -1115,7 +1115,11 @@ class ChatManager {
 
     static proxyUrl(url) {
         url = decodeURIComponent(url)
-        if (!url) return null;
+
+        // its important to return "" and not null,
+        // because otherwise the client will try to fetch the image "null"
+        if(this.normalizeVar(url) == null) return "";
+
         if (url.startsWith(window.location.origin)) return url;
         if (url.startsWith(window.location.origin)) return encodeURIComponent(url);
         if (url.startsWith("data:")) return (url);

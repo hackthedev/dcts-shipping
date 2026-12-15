@@ -1521,7 +1521,8 @@ function showGroupStats() {
     // If we only clicked a group and no channel etc the main windows is empty.
     // lets show some nice group home / welcome screen
     if (UserManager.getGroup() !== null && UserManager.getCategory() === null && UserManager.getChannel() === null) {
-        messageInputBox.parentNode.parentNode.style.visibility = "hidden";
+        //messageInputBox.parentNode.parentNode.style.visibility = "hidden";
+        toggleEditor(false)
         document.getElementById("content").innerHTML =
             `
             <style>

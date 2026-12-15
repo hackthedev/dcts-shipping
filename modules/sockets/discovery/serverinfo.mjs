@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../../functions/servers.mjs";
 import Logger from "../../functions/logger.mjs";
 import {rateLimit} from "../../functions/ratelimit.mjs";
 import express from "express";
@@ -17,7 +18,7 @@ app.get("/discover", pingLimiter, express.json(), async (req, res) => {
     res.set("Cache-Control", "no-store");
 
     try {
-        if (serverconfig.serverinfo?.discovery?.enabled === true) {
+        if (getSetting("discoveryEnabled") === true) {
             res.json(await getPublicServerInfoObject())
             return;
         }

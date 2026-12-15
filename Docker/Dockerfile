@@ -14,7 +14,7 @@ RUN bun install
 
 COPY . .
 
-EXPOSE 2052
+EXPOSE 2052-2100
 
 CMD ["bun", "."]
 

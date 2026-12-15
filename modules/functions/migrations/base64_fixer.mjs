@@ -3,13 +3,21 @@ import {sleep} from "../main.mjs";
 import {decodeFromBase64, saveChatMessageInDb, saveMemberToDB} from "../mysql/helper.mjs";
 import {decodeAndParseJSON} from "../../sockets/resolveMessage.mjs";
 import {serverconfig} from "../init/config.mjs";
+import {getActiveServerId} from "../servers.mjs";
 
 export async function clearBase64FromDatabase(){
-    let msgIds = await queryDatabase("SELECT messageId FROM messages");
+    const serverId = getActiveServerId();
+    let msgIds = await queryDatabase(
+        "SELECT messageId FROM messages WHERE serverId = ?",
+        [serverId],
+    );
 
     for(let msgRow of msgIds){
         let msgId = msgRow.messageId;
-        let messageRow = await queryDatabase("SELECT * FROM messages WHERE messageId = ?", [msgId]);
+        let messageRow = await queryDatabase(
+            "SELECT * FROM messages WHERE serverId = ? AND messageId = ?",
+            [serverId, msgId],
+        );
         let messageRaw = messageRow[0];
 
         if(messageRaw){

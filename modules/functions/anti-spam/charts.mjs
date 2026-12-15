@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../servers.mjs";
 import fs from "fs";
 import {ChartJSNodeCanvas} from "chartjs-node-canvas";
 import {getChannelMessageFrequency, getChannelRateLimit} from "./messages.mjs";
@@ -19,8 +20,8 @@ export async function renderRoomCharts(room){
     let dailyPath = path.join(path.resolve(), "public", "graphs", `${room}_daily.png`);
     let hourlyPath = path.join(path.resolve(), "public", "graphs", `${room}_hourly.png`);
 
-    let userSlowModeMultiplier = serverconfig.serverinfo.moderation.ratelimit.actions.user_slowmode
-    let rateLimitMultiplier = serverconfig.serverinfo.moderation.ratelimit.actions.ratelimit
+    let userSlowModeMultiplier = getSetting("userSlowmode")
+    let rateLimitMultiplier = getSetting("actionRateLimit")
 
     // daily shit
     await renderChart({

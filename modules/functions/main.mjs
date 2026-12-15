@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "./servers.mjs";
 import {io} from "./init/sockets.mjs"
 import {generateGid, getNewDate, hasPermission, resolveGroupByChannelId,} from "./chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger"
@@ -17,6 +18,7 @@ import {auther, debugmode, flipDebug, ratelimit, setRatelimit} from "./init/gene
 import bcrypt from "bcrypt";
 import {getMemberAccountById} from "./member.mjs";
 import DCTS from "../../sdk/v1/backend/dcts_sdk.mjs";
+import crypto from "crypto";
 
 
 /*
@@ -71,6 +73,21 @@ export function emitBasedOnPermission(perms, event, payload) {
     }
 
     return sent;
+}
+
+export async function emitToChannelViewers(channelId, event, payload) {
+    const allowed = new Map();
+
+    for (const [, sock] of io.sockets.sockets) {
+        const memberId = sock.data?.memberId;
+        if (!memberId) continue;
+
+        if (!allowed.has(memberId)) {
+            allowed.set(memberId, await hasPermission(memberId, "viewChannel", channelId));
+        }
+
+        if (allowed.get(memberId) === true) sock.emit(event, payload);
+    }
 }
 
 export function sanitizeInput(input) {
@@ -383,8 +400,7 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     if (token !== null && id !== null) {
 
         // lets make sure the account data is correct
-        if (await validateMemberId(id, socket, true) === true
-            && serverconfig.servermembers[id].token === token) {
+        if (await validateMemberId(id, socket, token, true) === true) {
 
             // check if user is allowed to bypass based on roles
             if (await hasPermission(id, ["bypassSlots"])) canBypassWithRoles = true;
@@ -392,19 +408,19 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     }
 
     // get the actual slot limits for the user / admin case
-    let userSlotLimit = parseInt(serverconfig.serverinfo.slots.limit)
-    let reservedSlotLimit = parseInt(serverconfig.serverinfo.slots.limit) + parseInt(serverconfig.serverinfo.slots.reserved)
+    let userSlotLimit = parseInt(getSetting("slots"))
+    let reservedSlotLimit = parseInt(getSetting("slots")) + parseInt(getSetting("reserved"))
 
     // logic to check for normal members
     if (connectedClients > userSlotLimit &&
-        (!serverconfig.serverinfo.slots.ipWhitelist.includes(ip) &&
+        (!getSetting("slotsIpWhitelist").includes(ip) &&
             canBypassWithRoles == false)
     ) {
         // if we did let them know
         sendMessageToUser(socket.id, JSON.parse(
             `{
                     "title": "Slot Limit reached!",
-                    "message": "The slot limit of ${serverconfig.serverinfo.slots.limit} members was reached!",
+                    "message": "The slot limit of ${getSetting("slots")} members was reached!",
                     "buttons": {
                         "0": {
                             "text": "Ok",
@@ -425,14 +441,14 @@ export async function checkConnectionLimit(socket, token = null, id = null) {
     // logic to check for admins that could bypass the normal slot limit
     // and are allowed to use up the reserved ones
     if (connectedClients > reservedSlotLimit &&
-        (serverconfig.serverinfo.slots.ipWhitelist.includes(ip) ||
+        (getSetting("slotsIpWhitelist").includes(ip) ||
             canBypassWithRoles == true)
     ) {
         // if we did let them know
         sendMessageToUser(socket.id, JSON.parse(
             `{
                             "title": "Reserved Slot Limit reached!",
-                            "message": "The reserved slot limit of ${serverconfig.serverinfo.slots.reserved} members was reached!",
+                            "message": "The reserved slot limit of ${getSetting("reserved")} members was reached!",
                             "buttons": {
                                 "0": {
                                     "text": "Ok",
@@ -625,7 +641,7 @@ export function checkRateLimit(socket) {
         setRatelimit(ip, ratelimit[ip] + 1)
     }
 
-    if (ratelimit[ip] > serverconfig.serverinfo.rateLimit) {
+    if (ratelimit[ip] > getSetting("rateLimit")) {
         Logger.error("Limit exceeded");
 
         sendMessageToUser(socket.id, JSON.parse(
@@ -644,7 +660,7 @@ export function checkRateLimit(socket) {
 
         socket.disconnect();
 
-        banIp(socket, getNewDate(serverconfig.serverinfo.moderation.bans.ipBanDuration))
+        banIp(socket, getNewDate(getSetting("ipBanDuration")))
         Logger.info(`IP ${ip} was added to the blacklist for rate limit spam`);
 
         return;
@@ -657,7 +673,7 @@ export function checkRateLimit(socket) {
         } catch {
         }
 
-    }, serverconfig.serverinfo.dropInterval * 1000);
+    }, getSetting("dropInterval") * 1000);
 }
 
 export function limitString(text, limit) {
@@ -667,11 +683,9 @@ export function limitString(text, limit) {
 
 export function generateId(length) {
     let result = '1';
-    const characters = '0123456789';
-    const charactersLength = characters.length;
     let counter = 0;
     while (counter < length - 1) {
-        result += characters.charAt(Math.floor(Math.random() * charactersLength));
+        result += String(crypto.randomInt(0, 10));
         counter += 1;
     }
     return result;
@@ -699,9 +713,18 @@ export async function checkHttpAuth(req){
         // if session is true we can try and see if the person connected to the server while using a client/app.
         // this way the account becomes automatically linked, allowing for possibly bigger, individual limits.
         let isValid =  !! sessionResult?.valid === true
+
+        let sessionMember = null;
+        if(isValid && sessionResult?.publicKey){
+            let account = await getMemberAccountById(sessionResult.publicKey);
+            if(account?.id && serverconfig.servermembers[account.id]){
+                sessionMember = await getCastingMemberObject(serverconfig.servermembers[account.id]);
+            }
+        }
+
         return {
             valid: !!isValid,
-            member: !!isValid ? await getCastingMemberObject(serverconfig.servermembers[memberId]) : null
+            member: sessionMember
         };
     }
 
@@ -711,19 +734,39 @@ export async function checkHttpAuth(req){
     };
 }
 
-export async function validateMemberId(id, socket, token, bypass = false) {
-    id = String(id)
+export function safeTokenCompare(a, b) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    if (a.length === 0 || b.length === 0) return false;
 
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export async function validateMemberId(id, socket, token, bypass = false) {
     if (bypass === false && socket) {
         checkRateLimit(socket);
     }
 
-    if(!id){
+    if(id === undefined || id === null || id === ""){
         return false;
     }
 
+    id = String(id)
+
     if (socket && !powVerifiedUsers.includes(socket?.id)) {
         Logger.debug("Member is not part of powVerifiedUsers")
+        return false;
+    }
+
+    if (!Object.hasOwn(serverconfig.servermembers, id)) {
+        Logger.debug("Account doesnt exist")
+        return false;
+    }
+
+    if (!safeTokenCompare(token, serverconfig.servermembers[id]?.token)) {
+        Logger.debug("Token missing or doesnt match with account")
         return false;
     }
 
@@ -849,8 +892,7 @@ export function getChannelCastingObject(channelObject) {
     channelObject = copyObject(channelObject);
 
     if (!channelObject || typeof channelObject !== "object") {
-        console.error("getRoleCastingObject: Invalid input: Expected an object");
-        return;
+        return null;
     }
 
     const keysToDelete = [
@@ -880,8 +922,7 @@ export function getRoleCastingObject(role) {
     role = copyObject(role);
 
     if (!role || typeof role !== "object") {
-        console.error("getRoleCastingObject: Invalid input: Expected an object");
-        return;
+        return null;
     }
 
     const keysToDelete = [
@@ -920,7 +961,7 @@ export async function anonymizeMember(member, shouldHide, isAdmin) {
         member.status = "";
         member.banner = "";
         member.aboutme = "";
-        member.name = isBanned ? `${serverconfig.serverinfo.moderation.bans.displayName}` : "Anon";
+        member.name = isBanned ? `${getSetting("displayName")}` : "Anon";
         member.joined = 0;
         member.isOnline = false;
         member.lastOnline = 0;
@@ -936,24 +977,26 @@ export async function autoAnonymizeMember(issuerMemberId = null, member){
     let shouldAnonymize = await isIdentifierBanned(member?.id);
 
     if(shouldAnonymize){
-        return await anonymizeMember(member, shouldAnonymize, hasPermission(issuerMemberId, "viewAnonymizedMessages") || issuerMemberId === "system");
+        return await anonymizeMember(member, shouldAnonymize, issuerMemberId === "system" || await hasPermission(issuerMemberId, "viewAnonymousMessages"));
     }
 
     return member;
 }
 
 export async function autoAnonymizeMessage(issuerMemberId, message){
+    const authorAlreadyMarkedBanned = message?.author?.isBanned === true;
+
     if(!message?.author?.id) message.author = getUnkownMember()
 
     let author = serverconfig.servermembers[message.author.id] || getUnkownMember()
     if(!author) throw new Error("Message author member object not found");
 
-    let isBanned = message?.author?.id ? await isIdentifierBanned(message.author?.id) : false;
+    let isBanned = authorAlreadyMarkedBanned || (message?.author?.id ? await isIdentifierBanned(message.author?.id) : false);
     message.author.isBanned = isBanned;
 
     let shouldAnonymize = (isBanned || message?.anon === true) || false
     if(shouldAnonymize){
-        return await anonymizeMessage(message, isBanned, hasPermission(issuerMemberId, "viewAnonymizedMessages"), issuerMemberId);
+        return await anonymizeMessage(message, isBanned, await hasPermission(issuerMemberId, "viewAnonymousMessages"), issuerMemberId);
     }
     else{
         return message;
@@ -992,8 +1035,8 @@ export async function anonymizeMessage(message, hideContentForMembers = false, i
             message.isAdmin = isAdmin;
         }
         else{
-            message.message = `${serverconfig.serverinfo.moderation.bans.displayMessageNotice}`
-            message.author.name = `${serverconfig.serverinfo.moderation.bans.displayName}`
+            message.message = `${getSetting("displayMessageNotice")}`
+            message.author.name = `${getSetting("displayName")}`
             message.author = await anonymizeMember(message.author, true, isAdmin);
             message.author.isBanned = true;
         }
@@ -1037,7 +1080,7 @@ export async function getCastingMemberObject(member) {
         "rowId"
     ]; // Keys to always delete
 
-    if(!serverconfig.serverinfo.system.members.allowCountryCode) keysToDelete.push("country_code");
+    if(!getSetting("showMemberCountryCodes")) keysToDelete.push("country_code");
 
     keysToDelete.forEach(key => {
         if (key in member) {

@@ -2,7 +2,15 @@ import fetch from "node-fetch";
 import {getCache, setCache} from "../../functions/ip-cache.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {app} from "../../functions/init/web.mjs";
-import {assertSafeHost} from "./proxy.mjs";
+import {assertSafeHost, safeAgent} from "../../functions/network.mjs";
+import {rateLimit} from "../../functions/ratelimit.mjs";
+
+const metaLimiter = rateLimit({
+    windowMs: 60_000,
+    ipLimit: 60,
+    sigLimit: 2_000,
+    trustProxy: true
+});
 
 async function url_meta(url) {
     if (!url.startsWith("http")) url = "https://" + url;
@@ -26,8 +34,10 @@ async function url_meta(url) {
         }
     }
 
-    const res = await fetch(url, {
+    const res = await fetch(parsed.toString(), {
         redirect: "error",
+        agent: safeAgent(parsed),
+        size: 2 * 1024 * 1024,
         headers: { "user-agent": "Mozilla/5.0 (compatible; bot/1.0)" },
         signal: AbortSignal.timeout(10000),
     });
@@ -52,7 +62,7 @@ async function url_meta(url) {
     };
 }
 
-app.get("/meta/:url", async (req, res) => {
+app.get("/meta/:url", metaLimiter, async (req, res) => {
     const url = req.params.url;
     if (!url || !/^https?:\/\//.test(url)) return res.status(400).send("Invalid URL");
 

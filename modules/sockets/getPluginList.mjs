@@ -1,10 +1,18 @@
 import { copyObject } from "../functions/main.mjs";
 import { scanDirectory } from "../functions/io.mjs";
+import { getActiveServerId } from "../functions/servers.mjs";
 import path from "path";
+import fs from "fs";
 
 export default (io) => (socket) => {
     socket.on('getPluginList', async (member, response) => {
-        let plugins = scanDirectory("./public/plugins", { includeFiles: false, recursive: false });
+        const pluginsRoot = path.join(process.cwd(), "public", "plugins", getActiveServerId());
+        if (!fs.existsSync(pluginsRoot)) {
+            response({ type: 'success', plugins: {} });
+            return;
+        }
+
+        let plugins = scanDirectory(pluginsRoot, { includeFiles: false, recursive: false });
         let pluginObj = {};
 
         // foreach plugin

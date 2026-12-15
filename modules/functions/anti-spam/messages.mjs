@@ -1,8 +1,10 @@
+import {getSetting, setSetting} from "../servers.mjs";
 
 import DateTools from "@hackthedev/datetools";
 import {getMemberLatestMessage} from "../chat/helper.mjs";
 import {serverconfig} from "../init/config.mjs";
 import {db} from "../init/database.mjs";
+import {getActiveServerId} from "../servers.mjs";
 
 export async function getChannelRateLimit({
                                               room,
@@ -16,8 +18,8 @@ export async function getChannelRateLimit({
     const baseline = currentHourlyAverage;
 
 
-    let userSlowModeMultiplier = serverconfig.serverinfo.moderation.ratelimit.actions.user_slowmode
-    let rateLimitMultiplier = serverconfig.serverinfo.moderation.ratelimit.actions.ratelimit
+    let userSlowModeMultiplier = getSetting("userSlowmode")
+    let rateLimitMultiplier = getSetting("actionRateLimit")
 
     const hourStart = new Date();
     hourStart.setMinutes(0, 0, 0);
@@ -25,7 +27,13 @@ export async function getChannelRateLimit({
     const dayStart = new Date();
     dayStart.setHours(0, 0, 0, 0);
 
-    const params = [hourStart.getTime(), dayStart.getTime(), room, dayStart.getTime()];
+    const params = [
+        hourStart.getTime(),
+        dayStart.getTime(),
+        getActiveServerId(),
+        room,
+        dayStart.getTime(),
+    ];
     let authorFilter = "";
 
     if (memberId) {
@@ -37,7 +45,8 @@ export async function getChannelRateLimit({
         `SELECT SUM(CASE WHEN createdAt >= ? THEN 1 ELSE 0 END) AS currentHourly,
                 SUM(CASE WHEN createdAt >= ? THEN 1 ELSE 0 END) AS currentDaily
          FROM messages
-         WHERE room = ?
+         WHERE serverId = ?
+           AND room = ?
            AND createdAt >= ?${authorFilter} AND message NOT LIKE '%isSystemMsg%'`,
         params
     );
@@ -69,7 +78,7 @@ export async function getChannelRateLimit({
 export async function getChannelMessageFrequency({
                                                      room,
                                                      memberId = null,
-                                                     since = DateTools.getDateFromOffset(`-${serverconfig.serverinfo.moderation.ratelimit.record_history}`)
+                                                     since = DateTools.getDateFromOffset(`-${getSetting("recordHistory")}`)
                                                  }) {
 
     if (!(since instanceof Date) || isNaN(since.getTime())) {
@@ -79,7 +88,7 @@ export async function getChannelMessageFrequency({
     since.setHours(0, 0, 0, 0);
 
     const sinceMs = since.getTime();
-    const params = [room, sinceMs];
+    const params = [getActiveServerId(), room, sinceMs];
     let authorFilter = "";
 
     if (memberId) {
@@ -93,7 +102,10 @@ export async function getChannelMessageFrequency({
             SELECT FROM_UNIXTIME(createdAt / 1000, '%Y-%m-%d') AS day,
              COUNT(*) AS messages
             FROM messages
-            WHERE room = ? AND createdAt >= ?${authorFilter} AND message NOT LIKE '%isSystemMsg%'
+            WHERE serverId = ?
+              AND room = ?
+              AND createdAt >= ?${authorFilter}
+              AND message NOT LIKE '%isSystemMsg%'
             GROUP BY day
             ORDER BY day
         `,
@@ -105,7 +117,10 @@ export async function getChannelMessageFrequency({
         `
             SELECT HOUR (FROM_UNIXTIME(createdAt / 1000)) AS hour, COUNT (*) / COUNT (DISTINCT DATE (FROM_UNIXTIME(createdAt / 1000))) AS avgMessages
             FROM messages
-            WHERE room = ? AND createdAt >= ?${authorFilter} AND message NOT LIKE '%isSystemMsg%'
+            WHERE serverId = ?
+              AND room = ?
+              AND createdAt >= ?${authorFilter}
+              AND message NOT LIKE '%isSystemMsg%'
             GROUP BY hour
             ORDER BY hour
         `,

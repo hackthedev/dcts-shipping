@@ -19,6 +19,7 @@ export class Emoji {
 
 
     parseEmojiFilename(filename) {
+        filename = String(filename).split("/").pop();
         const dot = filename.lastIndexOf(".");
         if (dot === -1) return null;
 

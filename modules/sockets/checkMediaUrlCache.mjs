@@ -24,7 +24,7 @@ export function compareTimestamps(stamp1, stamp2) {
 export default (io) => (socket) => {
     // socket.on code here
     socket.on('checkMediaUrlCache', async function (member, response) {
-        if (await validateMemberId(member.id, socket) == true
+        if (await validateMemberId(member.id, socket, member?.token) == true
             && serverconfig.servermembers[member.id].token == member.token
         ) {
 

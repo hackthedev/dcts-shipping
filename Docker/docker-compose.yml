@@ -7,7 +7,7 @@ services:
     ports:
       - 80:80
       - 443:443
-      - 2052:2052
+      - 2052-2100:2052-2100
       - 5000:5000
       - 7880:7880
       - 7881:7881
@@ -23,6 +23,7 @@ services:
       - themes:/app/themes
       - livekit:/app/livekit
       - caddy:/app/caddy
+      - mariadb:/var/lib/mysql
 
 volumes:
   configs:
@@ -32,3 +33,4 @@ volumes:
   themes:
   livekit:
   caddy:
+  mariadb:

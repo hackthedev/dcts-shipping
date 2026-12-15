@@ -322,16 +322,6 @@ document.addEventListener("DOMContentLoaded", function () {
     )
 
     ContextMenu.registerClickEvent(
-        "video_click_event",
-        [
-            ".video-embed"
-        ],
-        async (data) => {
-            handleVideoClick(data.event, data.element)
-        }
-    )
-
-    ContextMenu.registerClickEvent(
         "message_reactions_toggler",
         [
             ".message-reaction-entry"
@@ -500,6 +490,9 @@ function focusElementInput(element) {
 }
 
 function toggleEditor(value) {
+    let emojiTriggerIconElement = document.querySelector("#message-actions-image");
+    console.log(emojiTriggerIconElement)
+    if(emojiTriggerIconElement) emojiTriggerIconElement.style.visibility = value === true ? "visible" : "hidden";
     messageInputBox.parentNode.parentNode.style.visibility = value === true ? "visible" : "hidden";
 }
 

@@ -36,7 +36,7 @@ export default (io) => (socket) => {
 
                     try {
                         role.members.push(member.id)
-                        role.token.pop(member.key); // not a user token, a key token for the role!
+                        role.token = role.token.filter(key => key !== member.key); // not a user token, a key token for the role!
                         saveConfig(serverconfig);
 
                         foundTokenInRole = true;

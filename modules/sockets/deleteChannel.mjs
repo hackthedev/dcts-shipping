@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../functions/servers.mjs";
 
 import { getChannelTree, hasPermission, resolveCategoryByChannelId, resolveGroupByChannelId } from "../functions/chat/main.mjs";
 import Logger from "../functions/logger.mjs";
@@ -20,7 +21,7 @@ export default (io) => (socket) => {
                 var group = resolveGroupByChannelId(channelId);
                 var category = resolveCategoryByChannelId(channelId);
                 
-                if (channelId == serverconfig.serverinfo.defaultChannel) {
+                if (channelId == getSetting("defaultChannel")) {
                     response({ msg: "You cant delete the default channel", type: "error", error: "Cant delete default channel" })
                     return;
                 }

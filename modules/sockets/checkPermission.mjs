@@ -297,7 +297,7 @@ export let permList = {
 export default (io) => (socket) => {
 
     socket.on('getPermissions', async function (member, response) {
-        if (await validateMemberId(member?.id, socket) === true && serverconfig.servermembers[member?.id].token === member?.token) {
+        if (await validateMemberId(member?.id, socket, member?.token) === true && serverconfig.servermembers[member?.id].token === member?.token) {
             const categories = member.categories || []; // optional filter
 
             let filteredPerms = {};

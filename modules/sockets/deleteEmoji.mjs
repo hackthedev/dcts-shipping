@@ -3,6 +3,11 @@ import { hasPermission } from "../functions/chat/main.mjs";
 import Logger from "../functions/logger.mjs";
 import { checkRateLimit, validateMemberId } from "../functions/main.mjs";
 import fs from "fs"
+import path from "path";
+import {
+    getActiveServerId,
+    getServerEmojiDirectory,
+} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     // socket.on code here
@@ -21,7 +26,10 @@ export default (io) => (socket) => {
                 try {
 
                     try {
-                        fs.unlinkSync(`./public/emojis/${member.filename}`);
+                        fs.unlinkSync(path.join(
+                            getServerEmojiDirectory(getActiveServerId()),
+                            path.basename(member.filename),
+                        ));
                         response({ type: "success", msg: "Emoji deleted successfully" });
 
                     } catch (error) {

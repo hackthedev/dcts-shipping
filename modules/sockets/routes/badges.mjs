@@ -6,32 +6,16 @@ import fs from "fs";
 
 
 export async function getBadges(type, id, beta = false){
+    const badgeUrl = `https://raw.githubusercontent.com/hackthedev/dcts-shipping/${beta ? "beta" : "main"}/badges/${type}/${id}.json`;
+    const badgeCache = await getCache(badgeUrl, "badges");
+    if (badgeCache?.data) return JSONTools.tryParse(badgeCache.data);
 
-    return new Promise(async (resolve, reject) => {
-        var badgeUrl = `https://raw.githubusercontent.com/hackthedev/dcts-shipping/${beta ? "beta" : "main"}/badges/${type}/${id}.json`;
-        //var badgeUrl = `https://raw.githubusercontent.com/hackthedev/dcts-shipping/refs/heads/${beta ? "beta" : "main"}/badges/${type}/${id}.json`;
+    const res = await fetch(badgeUrl);
+    if (res.status !== 200) return null;
 
-        let badgeCache = await getCache(badgeUrl, "badges");
-        if(badgeCache){
-            resolve(badgeCache);
-        }
-
-        const res = await fetch(badgeUrl)
-        if(res.status === 404){
-            resolve(null);
-        }
-        else if(res.status === 200){
-            const jsonText = await res.text()
-            let json = JSONTools.tryParse(jsonText);
-
-            setCache(badgeUrl, "badges", json);
-
-            resolve(json);
-        }
-        else{
-            resolve(null);
-        }
-    });
+    const json = JSONTools.tryParse(await res.text());
+    await setCache(badgeUrl, "badges", json);
+    return json;
 }
 
 const badgeLimiter = rateLimit({

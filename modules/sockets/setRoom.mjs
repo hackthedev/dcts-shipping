@@ -100,14 +100,10 @@ export default (io) => (socket) => {
         }
         else {
             Logger.error(`Couldnt set room because token or id didnt match`.red);
-            Logger.error(`Server's User Id ${serverconfig.servermembers[member.id].id}`);
-            Logger.error(`User's User Id ${member.id}`);
-            Logger.error(`Server's User Token ${serverconfig.servermembers[member.id].token}`);
-            Logger.error(`User's User Token ${member.token}`);
+            Logger.error(`User's User Id ${member?.id}`);
             Logger.error(`Server pow include list ${powVerifiedUsers.includes(socket?.id)}`);
-            Logger.error(member)
 
-            sendMessageToUser(usersocket[member.id], JSON.parse(
+            sendMessageToUser(socket.id, JSON.parse(
                 `{
                     "title": "Couldnt process channel join request",
                     "message": "User ID or Token does not match.",

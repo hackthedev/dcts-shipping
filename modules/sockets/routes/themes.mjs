@@ -11,6 +11,29 @@ import {Readable} from "stream";
 import {getThemes} from "../getThemes.mjs";
 import {getCache, setCache} from "../../functions/ip-cache.mjs";
 import {app} from "../../functions/init/web.mjs";
+import {getActiveServerId} from "../../functions/servers.mjs";
+
+const CENTRAL_THEMES_DIR = path.resolve("public", "css", "themes");
+const BUNDLED_THEMES = ["default", "hacker", "kawaii"];
+
+export function getThemesBaseDir(serverId = getActiveServerId()) {
+    return path.join(CENTRAL_THEMES_DIR, String(serverId));
+}
+
+export function ensureServerThemes(serverId = getActiveServerId()) {
+    const baseDir = getThemesBaseDir(serverId);
+    fs.mkdirSync(baseDir, {recursive: true});
+
+    for (const theme of BUNDLED_THEMES) {
+        const source = path.join(CENTRAL_THEMES_DIR, theme);
+        const target = path.join(baseDir, theme);
+
+        if (fs.existsSync(source) && !fs.existsSync(target)) {
+            fs.cpSync(source, target, {recursive: true});
+        }
+    }
+}
+
 export async function loadThemeCache(force = false){
     return await getCache("theme_cache", "theme_cache")
 }
@@ -35,7 +58,9 @@ export async function listThemes() {
         githubThemes = []
     }
 
-    const localDir = path.resolve("public", "css", "themes");
+    ensureServerThemes();
+
+    const localDir = getThemesBaseDir();
     const localThemes = fs.existsSync(localDir)
         ? fs.readdirSync(localDir, { withFileTypes: true })
             .filter(d => d.isDirectory())
@@ -52,12 +77,12 @@ export async function downloadTheme(themeName){
     if(!themeName) throw new Error("Missing theme name");
 
     const zipUrl = "https://api.github.com/repos/DCTS-Project/themes/zipball/main";
-    const themesDir = path.resolve("public", "css", "themes");
+    const themesDir = getThemesBaseDir();
     const targetDir = path.join(themesDir, themeName);
     const cssPath = path.join(targetDir, `${themeName}.css`);
     const configPath = path.join(targetDir, "config.json");
 
-    if(themeName.includes("..") || cssPath.includes("..")) return {
+    if(typeof themeName !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,99}$/.test(themeName) || themeName.includes("..") || cssPath.includes("..")) return {
         error: "Malicious filename"
     }
 
@@ -86,6 +111,11 @@ export async function downloadTheme(themeName){
                         themesDir,
                         rel.replace(`theme/${themeName}/`, `${themeName}/`)
                     );
+
+                    if(!path.resolve(outPath).startsWith(path.resolve(themesDir) + path.sep)){
+                        entry.autodrain();
+                        return;
+                    }
 
                     if(entry.type === "Directory"){
                         fs.mkdirSync(outPath, { recursive: true });
@@ -120,6 +150,7 @@ export async function downloadTheme(themeName){
     };
 }
 
+ensureServerThemes();
 
 app.get("/themes/list", async (req, res) => {
     let themes = await listThemes();

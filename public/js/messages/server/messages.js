@@ -387,6 +387,12 @@ document.addEventListener("DOMContentLoaded", function () {
                     let url = data.element?.getAttribute("data-src") || data.element.src || data.element?.getAttribute("data-original-url")
                     return url != null;
                 }
+            },
+            {
+                icon: "&#127912;",
+                text: "Change color",
+                callback: data => data.element.closest(".emoji-entry").showVariants(),
+                condition: data => typeof data.element.closest(".emoji-entry")?.showVariants === "function"
             }
         ]
     );

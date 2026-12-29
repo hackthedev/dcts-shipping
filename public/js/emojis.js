@@ -1,134 +1,105 @@
-let emojiList = [];
-let suggestionsIndex = -1;
-let matches = [];
-
-// expanding this will be ass but at least it works that way
-const twemojiIndex = [
-    {
-        group: "smileys",
-        icon: "1f600",
-        emojis: [ // char is pretty much useless, i just wanna know what emoji im editing
-            {code: "1f60a", char: "😊", name: "grinning"},
-            {code: "1f602", char: "😂", name: "joy"},
-            {code: "1f605", char: "😅", name: "sweat_smile"},
-            {code: "1f609", char: "😉", name: "wink"},
-            {code: "1f60d", char: "😍", name: "heart_eyes"},
-            {code: "1f914", char: "🤔", name: "thinking"},
-            {code: "1f601", char: "😁", name: "smile_teeth"},
-            {code: "1f60b", char: "😋", name: "yummy"},
-            {code: "1f642", char: "🙂", name: "smile"},
-            {code: "1f970", char: "🥰", name: "smile_hearts"},
-            {code: "1f60d", char: "😍", name: "smile_heart_eyes"},
-            {code: "1f61c", char: "😜", name: "smile_wink_tongue"},
-            {code: "1f92b", char: "🤫", name: "hush"},
-            {code: "1fae1", char: "🫡", name: "salute"},
-            {code: "1f607", char: "😇", name: "innocent_halo"},
-            {code: "1f972", char: "🥲", name: "sad_smile"},
-            {code: "1f928", char: "🤨", name: "questioning_raised_eyebrow"},
-            {code: "1f633", char: "😳", name: "blushing_twink"},
-            {code: "1f917", char: "🤗", name: "smiley_hug"},
-            {code: "1f60f", char: "😏", name: "smiley_smug"},
-            {code: "1f62d", char: "😭", name: "smiley_cry"},
-            {code: "1f608", char: "😈", name: "smiley_devil"},
-            {code: "1f480", char: "💀", name: "skull"},
-            {code: "1f921", char: "🤡", name: "clown"},
-            {code: "1f9d0", char: "🧐", name: "smiley_monocle"},
-            {code: "1f4a6", char: "💦", name: "sweatdrops"},
-            {code: "1f4af", char: "💯", name: "100_points"},
-            {code: "1f90f", char: "🤏", name: "hand_small_pp"},
-            {code: "1f44f", char: "👏", name: "hands_clap"},
-            {code: "1f440", char: "👀", name: "eyes_looking"},
-            {code: "1f90d", char: "🤍", name: "heart_white"},
-            {code: "2764-fe0f", char: "❤️", name: "heart"},
-        ]
-    },
-    {
-        group: "gestures",
-        icon: "1f44d",
-        emojis: [
-            {code: "1f44d", char: "👍", name: "thumbsup"},
-            {code: "1f44e", char: "👎", name: "thumbsdown"},
-            {code: "1f44b", char: "👋", name: "wave"},
-            // :D
-            {code: "1f449", char: "👉", name: "fingerright"},
-            {code: "1f44c", char: "👌", name: "nice"},
-        ]
-    },
-    {
-        group: "animals",
-        icon: "1f436",
-        emojis: [
-            {code: "1f436", char: "🐶", name: "dog"},
-            {code: "1f431", char: "🐱", name: "cat"},
-        ]
-    }
-];
+let emojiGroups = [];
+let defaultEmojis = [];
+const emojisById = new Map();
+let emojiRequest;
+let ac = null;
 
 function getEmojiContainerElement() {
     return document.querySelector("#emoji-box-container");
 }
 
-let emojiElement;
-let ac = null;
-
 async function fetchEmojis() {
-    if (!socket || !socket.connected) return;
+    if (emojiRequest) return emojiRequest;
+    if (!socket?.connected) return;
 
-    return new Promise((resolve, reject) => {
-        socket.emit(
-            "getEmojis",
-            {id: UserManager.getID(), token: UserManager.getToken()},
-            function (response) {
-                if (response.type !== "success") {
-                    emojiList = [];
-                    registerTwEmojis();
+    emojiRequest = new Promise(resolve => {
+        const timeout = setTimeout(() => resolve(null), 10000);
 
-                    resolve(response.msg);
-                    return;
-                }
-
-                emojiList = response.data;
-
-                if (ac) {
-                    for (const e of emojiList) {
-                        if (!e.filename) continue;
-
-                        const parsed = parseEmojiFilename(e.filename);
-                        if (!parsed) continue;
-
-                        const html = `
-                            <img src="/emojis/${e.filename}" style="width:25px;height:25px;margin-right:8px;">
-                            <span>${parsed.name}</span>
-`;
-
-                        ac.addEntry(parsed.name, e, html, ":");
-                    }
-
-                    registerTwEmojis();
-                }
-
-                resolve(emojiList);
-            }
-        );
+        socket.emit("getEmojis", {
+            id: UserManager.getID(),
+            token: UserManager.getToken(),
+            includeDefaults: !defaultEmojis.length
+        }, response => {
+            clearTimeout(timeout);
+            resolve(response);
+        });
     });
 
-    function registerTwEmojis(){
-        for (const group of twemojiIndex) {
-            for (const e of group.emojis) {
-                const html = `
-                                <img src="/img/default_emojis/${e.code}.svg" style="width:25px;height:25px;margin-right:8px;">
-                                <span>${e.name}</span>
-                            `;
+    const response = await emojiRequest;
+    emojiRequest = null;
 
-                ac.addEntry(
-                    e.name,
-                    {code: e.code, name: e.name, default: true},
-                    html,
-                    ":"
-                );
+    if (!response) return;
+    if (response.defaults) defaultEmojis = response.defaults;
+
+    const custom = {name: "custom", emojis: []};
+    emojisById.clear();
+
+    for (const emoji of response.data ?? []) {
+        const parsed = parseEmojiFilename(emoji.filename);
+        if (!parsed || emojisById.has(parsed.hash)) continue;
+
+        emoji.name = parsed.name;
+        emoji.hash = parsed.hash;
+        emojisById.set(emoji.hash, emoji);
+        custom.emojis.push(emoji);
+    }
+
+    emojiGroups = custom.emojis.length ? [custom, ...defaultEmojis] : defaultEmojis;
+
+    for (const group of defaultEmojis) {
+        for (const emoji of group.emojis) {
+            for (const entry of [emoji, ...(emoji.variants ?? [])]) {
+                entry.default = true;
+                emojisById.set(entry.code, entry);
             }
         }
     }
+}
+
+function getEmojiColor(emoji) {
+    if (emoji.color) return emoji.color;
+
+    const tones = emoji.code.match(/1f3f[b-f]/g) ?? [];
+    return [...new Set(tones)].join("-");
+}
+
+function getPreferredEmoji(emoji) {
+    if (emoji.matchedVariant) return emoji.matchedVariant;
+    if (!emoji.variants) return emoji;
+
+    const color = localStorage.getItem(emoji.color ? "emoji-color" : "emoji-skin-tone");
+    if (!color) return emoji;
+
+    return emoji.variants.find(variant => getEmojiColor(variant) === color) ?? emoji;
+}
+
+function getEmojiSource(emoji) {
+    if (emoji.default) return `/img/default_emojis/${emoji.code}.svg`;
+    return `/emojis/${emoji.filename}`;
+}
+
+function searchEmojis(query) {
+    query = query.toLowerCase().trim();
+    const shortcode = query.replaceAll(" ", "_");
+
+    const names = [];
+    const matches = [];
+
+    for (const emoji of emojiGroups.flatMap(group => group.emojis)) {
+        const name = emoji.name.toLowerCase();
+        const originalColor = emoji.color && query.includes(emoji.color);
+        const match = originalColor ? {...emoji, matchedVariant: emoji} : emoji;
+
+        if (name === shortcode) names.unshift(match);
+        else if (name.startsWith(shortcode)) names.push(match);
+        else if (name.includes(shortcode) || emoji.keywords?.includes(shortcode)) matches.push(match);
+        else if (emoji.variants) {
+            const variant = emoji.variants.find(item => item.name.includes(shortcode) || item.keywords?.includes(shortcode));
+            if (variant) matches.push({...emoji, matchedVariant: variant});
+        }
+    }
+
+    return names.concat(matches);
 }
 
 function getTextBeforeCursor() {
@@ -196,7 +167,19 @@ function startEmojiAutocompleteListener() {
             return;
         }
 
-        ac.showFiltered(searchTerm, ":");
+        ac.clear();
+
+        for (const match of searchEmojis(searchTerm).slice(0, 25)) {
+            const emoji = getPreferredEmoji(match);
+            const html = `
+                <img src="${ChatTools.Sanitize.encodePlainText(getEmojiSource(emoji))}" style="width:25px;height:25px;margin-right:8px;">
+                <span>${ChatTools.Sanitize.encodePlainText(emoji.name)}</span>
+            `;
+
+            ac.addEntry(emoji.name, emoji, html, ":");
+        }
+
+        ac.showFiltered("", ":");
     });
 }
 
@@ -241,50 +224,24 @@ function insertEmoji(emojiObj, force = false) {
         quill.deleteText(trigger.start, trigger.end - trigger.start);
     }
 
-    if (emojiObj.default) {
-        quill.insertEmbed(pos, "emoji", {
-            src: `/img/default_emojis/${emojiObj.code}.svg`,
-            class: "inline-text-emoji default",
-            ["data-code"]: emojiObj.code
-        });
-    } else {
-        const parsed = parseEmojiFilename(emojiObj.filename);
-
-        quill.insertEmbed(pos, "emoji", {
-            src: `/emojis/${emojiObj.filename}`,
-            class: "inline-text-emoji",
-            ["data-filehash"]: parsed.hash
-        });
-    }
+    quill.insertEmbed(pos, "emoji", {
+        src: getEmojiSource(emojiObj),
+        class: emojiObj.default ? "inline-text-emoji default" : "inline-text-emoji",
+        [emojiObj.default ? "data-code" : "data-filehash"]: emojiObj.code ?? emojiObj.hash
+    });
 
     quill.setSelection(pos + 1);
 }
 
 function extractEmojiDetails(emojiObj) {
     if (!emojiObj) return null;
-
-    if (emojiObj.code && emojiObj.name) {
-        return [emojiObj.code, emojiObj.name];
-    }
-
-    if (typeof emojiObj.filename === "string") {
-        const dot = emojiObj.filename.lastIndexOf(".");
-        if (dot === -1) return null;
-
-        const base = emojiObj.filename.slice(0, dot);
-        const firstUnderscore = base.indexOf("_");
-        if (firstUnderscore === -1) return null;
-
-        const id = base.slice(0, firstUnderscore);
-        const name = base.slice(firstUnderscore + 1);
-
-        return [id, name];
-    }
-
-    return null;
+    return [emojiObj.code ?? emojiObj.hash, emojiObj.name];
 }
 
 function parseEmojiFilename(filename) {
+    if (!filename) return null;
+
+    filename = filename.split("/").pop();
     const dot = filename.lastIndexOf(".");
     if (dot === -1) return null;
 
@@ -350,25 +307,12 @@ function showEmojiPicker(x, y, callback, reverseHeight = false) {
 }
 
 function closeEmojiBox() {
-    var emojiContainer = document.getElementById("emoji-box-container");
-    emojiContainer.style.display = "none";
+    const emojiBox = getEmojiContainerElement();
+    if (!emojiBox) return;
 
-    var emojiEntryContainer = document.getElementById("emoji-entry-container");
-    var gifEntryContainer = document.getElementById("emoji-entry-container");
-    //emojiEntryContainer.innerHTML = "";
-
-    emojiEntryContainer.style.display = "flex";
-    gifEntryContainer.style.display = "none";
-
-    var emojiTab = document.getElementById("emoji-box-emojis");
-    var gifTab = document.getElementById("emoji-box-gifs");
-
-    try {
-        emojiTab.classList.add("SelectedTab");
-        gifTab.classList.remove("SelectedTab");
-    } catch (e) {
-        console.log(e)
-    }
+    emojiBox.style.display = "none";
+    emojiBox.querySelector("#emoji-entry-container").replaceChildren();
+    emojiBox.querySelector("#gif-entry-container").replaceChildren();
 }
 
 function isOnlyText(html) {
@@ -380,14 +324,14 @@ function isOnlyText(html) {
     let out = "";
     for (const {segment} of segmenter.segment(temp.textContent || "")) {
         const isEmoji =
-            /\p{Extended_Pictographic}/u.test(segment) ||
+            /\p{Extended_Pictographic}|\u20e3/u.test(segment) ||
             /\p{Regional_Indicator}{2}/u.test(segment) ||
             /\p{Emoji_Presentation}/u.test(segment);
 
         if (!isEmoji) out += segment;
     }
 
-    out = out.replace(/\s+/g, "").replace(/:([a-fA-F0-9]+):/g, "");
+    out = out.replace(/\s+/g, "").replace(/:([a-fA-F0-9]+(?:-[a-fA-F0-9]+)*):/g, "");
     return out.length === 0;
 }
 
@@ -406,22 +350,20 @@ function emojiCodeToImg(str, forceSmall = false, returnSource = false) {
 
     for (const {segment} of segmenter.segment(str)) {
         const isEmoji =
-            /\p{Extended_Pictographic}/u.test(segment) ||
+            /\p{Extended_Pictographic}|\u20e3/u.test(segment) ||
             /\p{Regional_Indicator}{2}/u.test(segment) ||
             /\p{Emoji_Presentation}/u.test(segment);
 
 
         if (isEmoji) {
-            const code = Array.from(segment, c =>
+            let code = Array.from(segment, c =>
                 c.codePointAt(0).toString(16).toLowerCase()
             ).join("-");
 
-            let bypassCodes = [
-                "2122"
-            ]
-            if (bypassCodes.includes(code)) {
-                continue
-            }
+            const shortCode = code.replaceAll("-fe0f", "");
+            if (emojisById.has(shortCode)) code = shortCode;
+
+            if (code === "2122") continue;
 
             const file = code + ".svg";
             if(returnSource) return `/img/default_emojis/${file}`;
@@ -438,9 +380,11 @@ function emojiCodeToImg(str, forceSmall = false, returnSource = false) {
 
 
 async function text2Emoji(text, returnCodeOnly = false, forceSmall = false) {
+    if (!emojiGroups.length && emojiRequest) await emojiRequest;
+
     text = emojiCodeToImg(text, forceSmall);
 
-    let replacedText = text.replace(/:([a-fA-F0-9]+):/g, (match, emojiId) => {
+    let replacedText = text.replace(/:([a-fA-F0-9]+(?:-[a-fA-F0-9]+)*):/g, (match, emojiId) => {
         const emojiObject = findEmojiByID(emojiId);
         if (!emojiObject) return match;
 
@@ -450,14 +394,11 @@ async function text2Emoji(text, returnCodeOnly = false, forceSmall = false) {
             return `<img title="${emojiObject.name}" data-code="${emojiObject.code}" onerror="this.src='/img/error.png'" class="inline-text-emoji ${sendBigEmoji} default" src="/img/default_emojis/${emojiObject.code}.svg">`;
         }
 
-        const parsed = parseEmojiFilename(emojiObject.filename);
-        if (!parsed) return match;
-
-        return `<img title="${parsed.name}"
-            data-filehash="${parsed.hash}"
+        return `<img title="${ChatTools.Sanitize.encodePlainText(emojiObject.name)}"
+            data-filehash="${emojiObject.hash}"
             onerror="this.src='/img/error.png'"
             class="inline-text-emoji ${sendBigEmoji}"
-            src="/emojis/${emojiObject.filename}">`;
+            src="${ChatTools.Sanitize.encodePlainText(getEmojiSource(emojiObject))}">`;
     });
 
     if (!forceSmall && isOnlyText(replacedText)) {
@@ -471,50 +412,19 @@ async function text2Emoji(text, returnCodeOnly = false, forceSmall = false) {
 }
 
 function findEmojiByID(emojiId) {
-    const custom = emojiList.find(e => {
-        const p = parseEmojiFilename(e.filename);
-        return p && p.hash === emojiId;
-    });
-
-    if (custom) return custom;
-
-    for (const group of twemojiIndex) {
-        const match = group.emojis.find(e => e.code === emojiId);
-        if (match) return match;
-    }
-
-    return null;
+    return emojisById.get(emojiId) ?? null;
 }
 
-function hasEmojiInContainer(emojiHash) {
-    let emojiEntries = getEmojiContainerElement()?.querySelectorAll(`.emoji-entry`);
-    return [...emojiEntries].some(e => e.getAttribute("data-hash") === emojiHash);
-}
-
-function removeUnusedEmojisFromContainer(emojiResponseData) {
-    let allListedEmojis = getEmojiContainerElement()?.querySelectorAll(`.emoji-entry`);
-    if (allListedEmojis) allListedEmojis = [...allListedEmojis];
-    if (allListedEmojis && emojiResponseData?.data) {
-        let removedEmojis = allListedEmojis.filter(emoji => {
-            !emojiResponseData.data.find(e => e.filename.split("_")[0] === emoji.getAttribute("data-hash")) &&
-            emoji.getAttribute("data-default") == null
-        });
-        removedEmojis.forEach(emoji => emoji.remove());
-    }
-}
-
-
-async function queryGifSearch(search) {
+async function queryGifSearch(search, page) {
     return new Promise(resolve => {
         socket.emit("searchGif", {
             id: UserManager.getID(),
             token: UserManager.getToken(),
-            search
+            search,
+            page
         }, function (response) {
             if (!response.error) {
-                console.log("Response", response);
-                resolve(response?.gifs);
-
+                resolve(response);
             } else {
                 showSystemMessage({
                     title: response.error || "",
@@ -524,29 +434,11 @@ async function queryGifSearch(search) {
                     type: response.type,
                     duration: 1000
                 });
-                resolve(response?.error);
+                resolve({gifs: []});
             }
         });
     })
 }
-
-function listenForGifSearch() {
-    var gifSearchbarInput = document.getElementById("gif-searchbar-input");
-
-    // basically what we're doing here is waiting for the user to input something and once done we
-    // will search for the stuff instead of instantly searching for something
-    let gifSearchTimeout;
-    gifSearchbarInput.addEventListener("input", async function () {
-        clearTimeout(gifSearchTimeout);
-
-        gifSearchTimeout = setTimeout(async () => {
-            const query = gifSearchbarInput.value
-            let gifs = await queryGifSearch(query);
-            await displayGifsInPicker(gifs)
-        }, 1000);
-    });
-}
-
 
 function selectEmojiTab(element) {
     var parentnode = element.parentNode.children;
@@ -571,321 +463,340 @@ function sendGif(url) {
 }
 
 
-function changeGIFSrc(url, element) {
-    element.src = url;
+async function waitForPickerImages(container) {
+    const images = container.querySelectorAll("img");
+    await Promise.allSettled([...images].map(image => image.decode()));
 }
 
-function getGifEntryListElement(){
-    return document.querySelector("#gif-entry-container .gif-entries") ?? null;
-}
+function loadPickerEntries(container, loadPage) {
+    container.textContent = "Loading...";
+    container.scrollTop = 0;
 
-function clearGifContainer() {
-    let search = document.getElementById("gif-searchbar-input");
-    document.getElementById("gif-entry-container").innerHTML =
-        `<div id="gif-searchbar">
-            <input autocomplete="off" id="gif-searchbar-input" placeholder="Search anything, then press enter" type="text" value="${search?.value ? search?.value : ""}">
-        </div>
-        
-        <div class="gif-entries-scroll">
-            <div class="gif-entries"></div>
-        </div>
-        `;
-    listenForGifSearch();
-}
+    let page = 0;
+    let loading = false;
 
-async function getGifs() {
-    var gifEntryContainer = document.getElementById("gif-entry-container");
-    var emojiEntryContainer = document.getElementById("emoji-entry-container");
+    async function loadMore() {
+        if (loading) return;
+        loading = true;
 
-    emojiEntryContainer.style.display = "none"
-    gifEntryContainer.style.display = "flex"
+        const batch = document.createDocumentFragment();
+        const hasMore = await loadPage(batch, page);
+        await waitForPickerImages(batch);
 
-    let gifs = await queryGifSearch();
-    await displayGifsInPicker(gifs);
-}
+        if (!container.isConnected || container.onscroll !== onScroll) return;
 
-async function waitForGifs(container) {
-    // pretty fine shit
-    // https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode
-    const images = [...container.querySelectorAll("img")];
-
-    await Promise.all(images.map(async img => {
-        if (img.complete) return;
-
-        try {
-            await img.decode();
-        } catch {}
-    }));
-}
-
-function getEmojiPickerHeaderElement(){
-    return document.querySelector("#emoji-box-header-container") ?? null;
-}
-
-async function displayGifsInPicker(gifs){
-    if(!gifs) throw new Error("No gifs provided!")
-    clearGifContainer()
-
-    if(Object.keys(gifs ?? {})?.length > 0){
-        // hide shit to prevent the weird loading from happening
-        let gifEntryListElement = getGifEntryListElement();
-        if(!gifEntryListElement) throw new Error("No gif container element found!");
-
-        await ChatTools.Dom.hideElement(gifEntryListElement);
-        ElementLoader.start(getEmojiPickerHeaderElement(), {
-            speed: 10,
-            barWidth: 30,
-            style: "marquee"
-        })
-
-        for (let gif of gifs) {
-            let gifHost = gif?.host ?? "gifs.dcts.community";
-            let gifUrl = `https://${gifHost}/upload/${gif.fileHash}`;
-            let cleanUrl = ChatTools.Sanitize.stripHTML(gifUrl);
-
-            let isNSFW = gif.isNSFW;
-            let isSensitive = gif.isSensitive;
-
-            gifEntryListElement.insertAdjacentHTML("beforeend", `                    
-                <div class="gif-entry-wrapper ${isNSFW ? "nsfw": ""} ${isSensitive ? "sensitive": ""}">
-                    <img class="gif-entry ${isNSFW ? "nsfw": ""} ${isSensitive ? "sensitive": ""}"
-                    onclick="sendGif('${cleanUrl}')" src="${cleanUrl}"
-                    data-src="${cleanUrl}"
-                    >
-                     ${(isNSFW || isSensitive) ? `
-                        <span class="notice ${isNSFW ? "nsfw" : "sensitive"}">
-                            ${isNSFW ? "NSFW" : "Sensitive"}
-                        </span>
-                    ` : ""}
-                </div>                    
-            `);
-
-            await waitForGifs(gifEntryListElement);
+        if (page === 0) {
+            container.textContent = batch.childElementCount ? "" : "No results found";
         }
 
-        ElementLoader.stop(getEmojiPickerHeaderElement())
-        await ChatTools.Dom.showElement(gifEntryListElement)
+        container.appendChild(batch);
+        page++;
+        loading = false;
 
-        requestAnimationFrame(() => {
-            var gifSearchbarInput = document.getElementById("gif-searchbar-input");
-            focusElementInput(gifSearchbarInput)
-            Clock.stop("gifSearch")
-        })
+        if (!hasMore) {
+            container.onscroll = null;
+        } else if (container.clientHeight && container.scrollHeight <= container.clientHeight) {
+            await loadMore();
+        }
     }
+
+    function onScroll() {
+        if (container.scrollTop <= 0) return;
+        if (ChatTools.Scroll.isScrolledToBottom(container, 120)) return loadMore();
+    }
+
+    container.onscroll = onScroll;
+    return loadMore();
+}
+
+function createGifEntry(gif) {
+    const host = gif.host || "gifs.dcts.community";
+    const url = ChatTools.Sanitize.stripHTML(`https://${host}/upload/${gif.fileHash}`);
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "gif-entry-wrapper";
+
+    const image = document.createElement("img");
+    image.className = "gif-entry";
+    image.src = url;
+    image.onclick = () => sendGif(url);
+    wrapper.appendChild(image);
+
+    if (gif.isNSFW || gif.isSensitive) {
+        const type = gif.isNSFW ? "nsfw" : "sensitive";
+        wrapper.classList.add(type);
+
+        const notice = document.createElement("span");
+        notice.className = `notice ${type}`;
+        notice.textContent = gif.isNSFW ? "NSFW" : "Sensitive";
+        wrapper.appendChild(notice);
+    }
+
+    return wrapper;
+}
+
+function getGifs() {
+    const gifContainer = document.getElementById("gif-entry-container");
+    getEmojiContainerElement().querySelector(".emoji-variants")?.remove();
+    document.getElementById("emoji-entry-container").style.display = "none";
+    gifContainer.style.display = "flex";
+
+    gifContainer.innerHTML = `
+        <div id="gif-searchbar">
+            <input autocomplete="off" id="gif-searchbar-input" placeholder="Search GIFs..." type="text">
+        </div>
+
+        <div class="gif-entries-scroll"></div>
+    `;
+
+    const input = gifContainer.querySelector("#gif-searchbar-input");
+    const results = gifContainer.querySelector(".gif-entries-scroll");
+    let searchTimeout;
+
+    function search() {
+        if (!input.isConnected) return;
+
+        const query = input.value.trim();
+
+        return loadPickerEntries(results, async (batch, page) => {
+            const response = await queryGifSearch(query, page);
+            if (!input.isConnected || input.value.trim() !== query) return;
+            if (!response.gifs?.length) return;
+
+            const list = document.createElement("div");
+            list.className = "gif-entries";
+
+            for (const gif of response.gifs) {
+                if (gif?.fileHash) list.appendChild(createGifEntry(gif));
+            }
+
+            batch.appendChild(list);
+            return response.hasMore;
+        });
+    }
+
+    input.oninput = () => {
+        results.onscroll = null;
+        clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(search, 400);
+    };
+
+    input.focus();
+    return search();
+}
+
+async function showEmojiVariants(entry, emoji, select) {
+    const picker = getEmojiContainerElement();
+    const container = picker.querySelector("#emoji-entry-container");
+    if (!entry.isConnected || container.querySelector(".emoji-variants")) return;
+
+    const menu = document.createElement("div");
+    menu.className = "emoji-variants";
+    menu.style.visibility = "hidden";
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-label", "Emoji variants");
+
+    const selected = getPreferredEmoji(emoji);
+
+    for (const variant of [emoji, ...emoji.variants]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.title = variant.name;
+        button.setAttribute("aria-pressed", variant.code === selected.code);
+
+        const image = document.createElement("img");
+        image.src = getEmojiSource(variant);
+        image.alt = variant.name;
+        button.appendChild(image);
+
+        button.onclick = () => {
+            const key = emoji.color ? "emoji-color" : "emoji-skin-tone";
+            const color = getEmojiColor(variant);
+
+            if (color) localStorage.setItem(key, color);
+            else localStorage.removeItem(key);
+
+            select(variant);
+        };
+
+        menu.appendChild(button);
+    }
+
+    container.appendChild(menu);
+    await waitForPickerImages(menu);
+    if (!menu.isConnected) return;
+
+    const box = picker.getBoundingClientRect();
+    const rect = entry.getBoundingClientRect();
+    const left = rect.left - box.left + (rect.width - menu.offsetWidth) / 2;
+    const above = rect.top - box.top - 12;
+    const below = box.bottom - rect.bottom - 12;
+    const openAbove = menu.offsetHeight > below && above > below;
+
+    menu.style.maxHeight = Math.max(52, openAbove ? above : below) + "px";
+    const top = openAbove ? above + 6 - menu.offsetHeight : rect.bottom - box.top + 6;
+
+    menu.style.left = Math.max(6, Math.min(left, picker.clientWidth - menu.offsetWidth - 6)) + "px";
+    menu.style.top = Math.max(6, Math.min(top, picker.clientHeight - menu.offsetHeight - 6)) + "px";
+    menu.style.visibility = "";
+    menu.querySelector('[aria-pressed="true"]').focus({preventScroll: true});
+}
+
+function registerEmojiVariants(entry, emoji, select) {
+    entry.classList.add("has-variants");
+    entry.title += " · Right-click or hold to change color";
+    entry.showVariants = () => showEmojiVariants(entry, emoji, select);
+
+    let hold;
+    let held = false;
+
+    entry.oncontextmenu = () => {
+        clearTimeout(hold);
+        held = true;
+    };
+
+    entry.onpointerdown = event => {
+        if (event.pointerType !== "touch") return;
+        held = false;
+
+        hold = setTimeout(() => {
+            entry.dispatchEvent(new MouseEvent("contextmenu", {
+                bubbles: true,
+                clientX: event.clientX,
+                clientY: event.clientY
+            }));
+        }, 500);
+    };
+
+    entry.ontouchend = event => {
+        if (held) event.preventDefault();
+    };
+
+    entry.onpointerup = entry.onpointercancel = entry.onpointerleave = () => clearTimeout(hold);
 }
 
 async function getEmojis(callback = null) {
-    var emojiContainer = getEmojiContainerElement()
-    var emojiEntryContainer = document.getElementById("emoji-entry-container");
-    var gifEntryContainer = document.getElementById("gif-entry-container");
-    gifEntryContainer.innerHTML = "";
-    gifEntryContainer.style.display = "none"
+    const gifContainer = document.getElementById("gif-entry-container");
+    const emojiContainer = document.getElementById("emoji-entry-container");
+    gifContainer.style.display = "none";
+    gifContainer.replaceChildren();
+    emojiContainer.style.display = "flex";
 
-    let emojiEntries = emojiContainer.querySelectorAll(".emoji-entry")
-    emojiEntries.forEach(emoji => {
-        let clone = emoji.cloneNode(true);
-        emoji.replaceWith(clone);
-    })
+    const existingSearch = emojiContainer.querySelector(".emoji-search-input");
+    if (existingSearch) {
+        existingSearch.focus();
+        return;
+    }
 
-    socket.emit("getEmojis", {id: UserManager.getID(), token: UserManager.getToken()}, async function (response) {
-        emojiEntryContainer.style.display = "flex";
+    const emojiBox = getEmojiContainerElement();
+    emojiBox.style.visibility = "hidden";
+    emojiContainer.innerHTML = `
+        <div class="emoji-group-bar"></div>
+        <div class="emoji-search-wrap">
+            <input class="emoji-search-input" type="text" placeholder="Search emojis..." autocomplete="off">
+        </div>
+        <div class="emoji-group-content"></div>
+    `;
 
-        let groupBar = emojiEntryContainer.querySelector(".emoji-group-bar");
-        if (!groupBar) {
-            groupBar = document.createElement("div");
-            groupBar.className = "emoji-group-bar";
-            emojiEntryContainer.prepend(groupBar);
-        }
-        groupBar.innerHTML = "";
+    const groupBar = emojiContainer.querySelector(".emoji-group-bar");
+    const input = emojiContainer.querySelector(".emoji-search-input");
+    const content = emojiContainer.querySelector(".emoji-group-content");
 
-        let searchWrap = emojiEntryContainer.querySelector(".emoji-search-wrap");
-        if (!searchWrap) {
-            searchWrap = document.createElement("div");
-            searchWrap.className = "emoji-search-wrap";
-            const searchInput = document.createElement("input");
-            searchInput.className = "emoji-search-input";
-            searchInput.type = "text";
-            searchInput.placeholder = "search emojis...";
-            searchWrap.appendChild(searchInput);
-            groupBar.parentNode ? emojiEntryContainer.insertBefore(searchWrap, groupBar.nextSibling) : emojiEntryContainer.prepend(searchWrap);
-        }
-        const searchInput = searchWrap.querySelector(".emoji-search-input");
-        searchInput.value = "";
-        setTimeout(() => searchInput.focus(), 50);
+    if (!emojiGroups.length) await fetchEmojis();
+    if (!input.isConnected) return;
 
-        const customTab = document.createElement("div");
-        customTab.className = "emoji-group-tab active";
-        customTab.setAttribute("data-group", "custom");
-        customTab.title = "custom";
+    let activeGroup = emojiGroups[0];
 
-        const customIcon = document.createElement("img");
-        customIcon.src = "/img/default_pfp.png";
-        customIcon.className = "emoji-group-icon";
-        customTab.appendChild(customIcon);
-        groupBar.appendChild(customTab);
+    function closeVariants() {
+        emojiContainer.querySelector(".emoji-variants")?.remove();
+    }
 
-        for (const group of twemojiIndex) {
-            const tab = document.createElement("div");
-            tab.className = "emoji-group-tab";
-            tab.setAttribute("data-group", group.group);
-            tab.title = group.group;
+    emojiContainer.onpointerdown = event => {
+        if (!event.target.closest(".emoji-variants")) closeVariants();
+    };
 
-            const icon = document.createElement("img");
-            icon.src = `/img/default_emojis/${group.icon}.svg`;
-            icon.className = "emoji-group-icon";
-            tab.appendChild(icon);
-            groupBar.appendChild(tab);
-        }
+    emojiContainer.onkeydown = event => {
+        if (event.key !== "Escape" || !emojiContainer.querySelector(".emoji-variants")) return;
+        event.stopPropagation();
+        closeVariants();
+        input.focus();
+    };
 
-        let contentContainer = emojiEntryContainer.querySelector(".emoji-group-content");
-        if (!contentContainer) {
-            contentContainer = document.createElement("div");
-            contentContainer.className = "emoji-group-content";
-            emojiEntryContainer.appendChild(contentContainer);
-        }
-        contentContainer.innerHTML = "";
+    content.addEventListener("scroll", closeVariants);
 
-        const customSection = document.createElement("div");
-        customSection.className = "emoji-section";
-        customSection.setAttribute("data-group", "custom");
+    function selectEmoji(emoji) {
+        closeEmojiBox();
+        if (callback) return callback(emoji);
 
-        // only if custom emojis are available.
-        // ignore error to display default ones
-        if(response?.data) {
-            for (let emoji of response?.data.reverse()) {
-                const base = emoji.filename.replace(/\.[^/.]+$/, "");
-                const parts = base.split("_");
+        insertEmoji(emoji, true);
+        if (!MobilePanel.isMobile()) focusEditor();
+    }
 
-                let parsed = parseEmojiFilename(emoji.filename)
-                const emojiId = parsed.hash;
-                const emojiName = parsed.name;
+    function displayEmojis() {
+        closeVariants();
 
-                if (hasEmojiInContainer(emojiId)) {
-                    let existingEmojiElement = contentContainer.querySelector(`.emoji-entry[data-hash="${emojiId}"]`);
-                    if (existingEmojiElement) registerEmojiCallback(existingEmojiElement, emoji);
-                    continue;
-                }
+        const query = input.value.trim();
+        const entries = query ? searchEmojis(query) : activeGroup?.emojis ?? [];
+        const limit = 72;
 
+        return loadPickerEntries(content, (batch, page) => {
+            const start = page * limit;
+
+            for (const emoji of entries.slice(start, start + limit)) {
+                const selected = getPreferredEmoji(emoji);
                 const entry = document.createElement("div");
                 entry.className = "emoji-entry";
-                entry.setAttribute("data-hash", emojiId);
-                entry.title = emojiName;
+                entry.title = selected.name;
 
-                const imgWrap = document.createElement("div");
-                imgWrap.className = "emoji-img";
+                const image = document.createElement("img");
+                image.className = "emoji";
+                image.src = getEmojiSource(selected);
+                image.alt = selected.name;
+                image.draggable = false;
+                entry.appendChild(image);
 
-                const img = document.createElement("img");
-                img.className = "emoji";
-                img.src = `/emojis/${emoji.filename}`;
+                if (emoji.variants) registerEmojiVariants(entry, emoji, selectEmoji);
 
-                imgWrap.appendChild(img);
-                entry.appendChild(imgWrap);
-                registerEmojiCallback(entry, emoji);
-                customSection.appendChild(entry);
-            }
-            contentContainer.appendChild(customSection);
-        }
+                entry.onclick = () => {
+                    if (emojiContainer.querySelector(".emoji-variants")) return;
+                    selectEmoji(selected);
+                };
 
-        for (const group of twemojiIndex) {
-            const section = document.createElement("div");
-            section.className = "emoji-section";
-            section.setAttribute("data-group", group.group);
-            section.style.display = "none";
-
-            for (const e of group.emojis) {
-                const entry = document.createElement("div");
-                entry.className = "emoji-entry";
-                entry.setAttribute("data-default", "1");
-                entry.setAttribute("data-name", e.name);
-                entry.title = e.name;
-
-                const imgWrap = document.createElement("div");
-                imgWrap.className = "emoji-img";
-
-                const img = document.createElement("img");
-                img.className = "emoji";
-                img.src = `/img/default_emojis/${e.code}.svg`;
-                imgWrap.appendChild(img);
-                entry.appendChild(imgWrap);
-
-                entry.addEventListener("click", () => {
-                    if (typeof callback === "function") {
-                        callback({code: e.code, name: e.name, default: true});
-                        closeEmojiBox();
-                    } else {
-                        const sel = quill.getSelection(true);
-                        quill.insertEmbed(sel.index, "emoji", {
-                            src: `/img/default_emojis/${e.code}.svg`,
-                            class: "inline-text-emoji default",
-                            ["data-code"]: e.code
-                        });
-                        quill.setSelection(sel.index + 1);
-                        if (!MobilePanel.isMobile()) focusEditor();
-                        getEmojiContainerElement().style.display = "none";
-                    }
-                });
-
-                section.appendChild(entry);
-            }
-            contentContainer.appendChild(section);
-        }
-
-        searchInput.addEventListener("input", () => {
-            const query = searchInput.value.toLowerCase().trim();
-
-            if (!query) {
-                groupBar.style.display = "";
-                const activeGroup = groupBar.querySelector(".emoji-group-tab.active")?.getAttribute("data-group") || "custom";
-                contentContainer.querySelectorAll(".emoji-section").forEach(s => {
-                    s.style.display = s.getAttribute("data-group") === activeGroup ? "flex" : "none";
-                    s.classList.remove("emoji-section-search");
-                });
-                contentContainer.querySelectorAll(".emoji-entry").forEach(e => e.style.display = "");
-                return;
+                batch.appendChild(entry);
             }
 
-            groupBar.style.display = "none";
-            contentContainer.querySelectorAll(".emoji-section").forEach(s => {
-                s.style.display = "";
-                s.classList.add("emoji-section-search");
-            });
-
-            contentContainer.querySelectorAll(".emoji-entry").forEach(entry => {
-                const name = (entry.title || entry.getAttribute("data-name") || "").toLowerCase();
-                entry.style.display = name.includes(query) ? "" : "none";
-            });
+            return entries.length > start + limit;
         });
+    }
 
-        groupBar.addEventListener("click", (ev) => {
-            const tab = ev.target.closest(".emoji-group-tab");
-            if (!tab) return;
+    for (const group of emojiGroups) {
+        const tab = document.createElement("div");
+        tab.className = "emoji-group-tab";
+        tab.title = group.name;
 
-            const groupName = tab.getAttribute("data-group");
+        if (group === activeGroup) tab.classList.add("active");
 
-            groupBar.querySelectorAll(".emoji-group-tab").forEach(t => t.classList.remove("active"));
+        const icon = document.createElement("img");
+        icon.className = "emoji-group-icon";
+        icon.src = group.name === "custom" ? "/img/default_pfp.png" : getEmojiSource(getPreferredEmoji(group.emojis[0]));
+        tab.appendChild(icon);
+
+        tab.onclick = () => {
+            groupBar.querySelector(".active")?.classList.remove("active");
             tab.classList.add("active");
 
-            searchInput.value = "";
-            contentContainer.querySelectorAll(".emoji-entry").forEach(e => e.style.display = "");
-            contentContainer.querySelectorAll(".emoji-section").forEach(s => {
-                s.style.display = s.getAttribute("data-group") === groupName ? "flex" : "none";
-            });
-        });
+            activeGroup = group;
+            input.value = "";
+            displayEmojis();
+        };
 
-        removeUnusedEmojisFromContainer(response);
-    });
-
-
-    function registerEmojiCallback(element, emojiObj) {
-        element.addEventListener("click", async () => {
-            if (!callback) {
-                insertEmoji(emojiObj, true);
-                focusEditor();
-            } else {
-                await callback(emojiObj);
-            }
-
-            if (getEmojiContainerElement()) getEmojiContainerElement().style.display = "none";
-        }, {once: true});
+        groupBar.appendChild(tab);
     }
+
+    input.oninput = displayEmojis;
+    await Promise.all([waitForPickerImages(groupBar), displayEmojis()]);
+
+    if (!input.isConnected) return;
+    emojiBox.style.visibility = "";
+    input.focus();
 }

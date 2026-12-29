@@ -2,7 +2,7 @@ import fs from "fs"
 import Logger from "../functions/logger.mjs";
 import { validateMemberId } from "../functions/main.mjs";
 import path from "path";
-import {Emoji} from "../functions/Emoji.mjs"
+import {Emoji, getDefaultEmojis} from "../functions/Emoji.mjs"
 import {getFileHash} from "./routes/upload.mjs";
 import {
     getActiveServerId,
@@ -85,10 +85,13 @@ export default (io) => (socket) => {
             }
 
 
-            if (result.length > 0) {
+            const defaults = member.includeDefaults === true ? getDefaultEmojis() : undefined;
+
+            if (result.length > 0 || defaults) {
                 response({
                     type: "success",
                     data: result,
+                    defaults,
                     msg: "Successfully received emoji configurations"
                 });
             } else {
@@ -101,6 +104,7 @@ export default (io) => (socket) => {
         } catch (e) {
             Logger.error("Could not get emojis");
             Logger.error(e);
+            response({type: "error", msg: "Could not get emojis"});
         }
     });
 };

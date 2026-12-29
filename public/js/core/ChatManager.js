@@ -977,7 +977,7 @@ class ChatManager {
             return
         }
 
-        let versionText = `v${String(infoData.version).split("").join(".")}`
+        let versionText = `v${infoData.version}`
         let contactData = infoData.instance.contact;
 
         let shortRedditUrl = `r/${contactData?.reddit?.split("/r/")[1]}`;

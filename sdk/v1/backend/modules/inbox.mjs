@@ -7,6 +7,13 @@ import {signer} from "../../../../modules/functions/init/general.mjs";
 import {getActiveServerId, getSetting} from "../../../../modules/functions/servers.mjs";
 import {assertSafeUrl, safeAgent} from "../../../../modules/functions/network.mjs";
 import {queryDatabase} from "../../../../modules/functions/mysql/mysql.mjs";
+import {hasPermission, resolveChannelById} from "../../../../modules/functions/chat/main.mjs";
+import {processMessageObject} from "../../../../modules/sockets/resolveMessage.mjs";
+import {io} from "../../../../modules/functions/init/sockets.mjs";
+import JSONTools from "@hackthedev/json-tools";
+import {getChatMessageById} from "../../../../modules/functions/mysql/helper.mjs";
+import {escapeHtml} from "../../../../modules/functions/main.mjs";
+import {sanitizeHTML} from "../../../../modules/functions/sanitizing/functions.mjs";
 
 
 const dmInboxJoin = `
@@ -149,6 +156,109 @@ const Inbox = new class {
     }
 
 
+    async addMention(memberId, messageId, reply) {
+        let serverId = getActiveServerId();
+
+        await inbox.setInboxEntry({
+            targetId: memberId,
+            type: "mention",
+            customId: `mention:${serverId}:${memberId}:${messageId}`,
+            data: {serverId, messageId, reply}
+        });
+
+        io.in(memberId).emit("updateUnread");
+    }
+
+    async beforeReturn(req, res, entries) {
+        for (let i = entries.length - 1; i >= 0; i--) {
+            let item = entries[i];
+            if (item.type !== "dm" && item.type !== "mention") continue;
+
+            if (item.data?.serverId !== getActiveServerId()) {
+                entries.splice(i, 1);
+                continue;
+            }
+
+            if (item.type !== "mention") continue;
+
+            let [row] = await getChatMessageById(item.data.messageId);
+            let message = await Inbox.getMention(item.targetId, row);
+
+            if (!message) {
+                entries.splice(i, 1);
+                continue;
+            }
+
+            message.author.name = escapeHtml(message.author.name);
+            message.author.icon = encodeURI(message.author.icon || "/img/default_pfp.png").replaceAll("'", "%27");
+            message.channelName = escapeHtml(message.channelName);
+            message.message = sanitizeHTML(message.message);
+
+            item.data = {message};
+        }
+    }
+
+    async getMention(memberId, row) {
+        if (!row) return;
+
+        let channel = resolveChannelById(row.room);
+        if (!channel || !await hasPermission(memberId, ["viewChannel", "viewChannelHistory"], row.room, "all")) return;
+
+        let message = await processMessageObject(JSONTools.tryParse(row.message), memberId);
+
+        return {
+            messageId: row.messageId,
+            channel: row.room,
+            channelName: channel.name,
+            group: message.group,
+            category: message.category,
+            author: {
+                name: message.author.name,
+                icon: message.author.icon
+            },
+            message: message.message,
+            timestamp: message.timestamp ?? row.createdAt
+        };
+    }
+
+    async getMentions(memberId) {
+        let rows = await queryDatabase(
+            `SELECT m.messageId, m.message, m.room, i.data, i.createdAt
+             FROM inbox i
+             INNER JOIN messages m ON m.serverId = ?
+                AND m.messageId = SUBSTRING_INDEX(i.customId, ':', -1)
+                AND i.customId = CONCAT('mention:', m.serverId, ':', i.targetId, ':', m.messageId)
+             WHERE i.targetId = ? AND i.type = 'mention' AND i.isRead IS NULL
+             ORDER BY i.createdAt DESC LIMIT 50`,
+            [getActiveServerId(), memberId]
+        );
+
+        let mentions = [];
+
+        for (let row of rows) {
+            let message = await this.getMention(memberId, row);
+            if (!message) continue;
+
+            message.reply = JSONTools.tryParse(row.data).reply;
+            message.createdAt = row.createdAt;
+            mentions.push(message);
+        }
+
+        return mentions;
+    }
+
+    async markMentionsAsRead(memberId, messageIds) {
+        let serverId = getActiveServerId();
+        let ids = messageIds.map(id => `mention:${serverId}:${memberId}:${id}`);
+
+        return await queryDatabase(
+            `UPDATE inbox SET isRead = ?
+             WHERE targetId = ? AND type = 'mention' AND isRead IS NULL
+               AND customId IN (${ids.map(() => "?").join(",")})`,
+            [Date.now(), memberId, ...ids]
+        );
+    }
+
     async addDmToInbox(memberId, roomId, messageId){
         let serverId = getActiveServerId();
 
@@ -165,15 +275,18 @@ const Inbox = new class {
     }
 
 
-    async getUnreadDms(memberId) {
-        let rows = await queryDatabase(
-            `SELECT d.roomId, COUNT(*) AS unread FROM inbox i
+    async getUnreadDmRooms(memberId) {
+        return await queryDatabase(
+            `SELECT d.roomId, r.title, COUNT(*) AS unread, MAX(i.createdAt) AS createdAt FROM inbox i
              ${dmInboxJoin}
              WHERE i.targetId = ? AND i.type = 'dm' AND i.isRead IS NULL
-             GROUP BY d.roomId`,
+             GROUP BY d.roomId, r.title`,
             [getActiveServerId(), memberId]
         );
+    }
 
+    async getUnreadDms(memberId) {
+        let rows = await this.getUnreadDmRooms(memberId);
         let result = {};
 
         for (let row of rows) {

@@ -89,7 +89,7 @@ class ChannelTree {
                                     
                                     ${channel.name}
                                     
-                                    <span class="channel-mention-marker" data-channel-id="${channel.id}">5</span>     
+                                    <span class="channel-mention-marker" data-channel-id="${channel.id}"></span>
                                 </a>
                                 ${channel.type === "voice" ?
                             `<ul class="participants" style="display: none;"></ul>`
@@ -134,6 +134,7 @@ class ChannelTree {
 
             channeltree.innerHTML = tempContainer.innerHTML;
             document.getElementById("mobile_channelList").innerHTML = channeltree.innerHTML;
+            updateUIMentions(Inbox.mentions);
 
             ChannelTree.makeSortable(channeltree, "categories", "summary");
             ChannelTree.makeAllChannelsSortable();

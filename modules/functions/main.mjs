@@ -775,7 +775,7 @@ export async function validateMemberId(id, socket, token, bypass = false) {
         let memberObject = serverconfig.servermembers[id];
 
         // checks for member ban too
-        if(memberObject && socket){
+        if(memberObject){
             let banResult =  await checkMemberBan(socket, memberObject);
             if(banResult?.result === true){
                 Logger.debug("Member is banned")
@@ -831,7 +831,12 @@ export function escapeHtml(text) {
     });
 }
 
+const gifSearchCache = new Map();
+
 export async function searchGif(search) {
+    let cached = gifSearchCache.get(search);
+    if (cached?.expires > Date.now()) return cached.result;
+
     // using default locale of en_US
     var search_url = `https://gifs.dcts.community/gifs/search/${encodeURIComponent(search)}/0/200`;
     if(!search) search_url = `https://gifs.dcts.community/gifs/trending`;
@@ -844,7 +849,17 @@ export async function searchGif(search) {
         return response;
     }
 
-    return await response?.json();
+    let result = await response.json();
+    if (!Array.isArray(result?.gifs)) return result;
+
+    gifSearchCache.delete(search);
+    gifSearchCache.set(search, {result, expires: Date.now() + 2 * 60_000});
+
+    if (gifSearchCache.size > 25) {
+        gifSearchCache.delete(gifSearchCache.keys().next().value);
+    }
+
+    return result;
 }
 
 export function addMinutesToDate(date, minutes) {

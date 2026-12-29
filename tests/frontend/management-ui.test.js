@@ -124,7 +124,11 @@ describe("[Frontend] Management interface", () => {
                     });
                 }
                 if (pathname.includes("/servers/0/members")) {
-                    return Response.json([]);
+                    return Response.json(Array.from({length: 6}, (_, i) => ({
+                        id: String(i),
+                        name: `Member ${i}`,
+                        joined: 1700000000000 + i,
+                    })));
                 }
                 if (pathname.includes("/servers/0/roles")) {
                     return Response.json([]);
@@ -144,6 +148,24 @@ describe("[Frontend] Management interface", () => {
         expect(document.querySelector("#connectionView").hidden).toBe(true);
         expect(document.querySelector("#managementApp").hidden).toBe(false);
         expect(document.querySelector("#serverTitle").textContent).toBe("Test server");
+        expect(document.querySelectorAll(".recent-member").length).toBe(5);
+        expect(document.querySelector(".recent-member strong").textContent).toBe("Member 5");
+
+        document.querySelector('[data-tab="members"]').click();
+
+        const search = document.querySelector("#memberSearch");
+        search.value = "Member 3";
+        search.dispatchEvent(new window.Event("input"));
+        expect(document.querySelectorAll(".member-row").length).toBe(1);
+
+        document.querySelector('[data-tab="overview"]').click();
+        document.querySelector(".recent-members header button").click();
+        expect(document.querySelector("#memberSearch").value).toBe("");
+        expect(document.querySelectorAll(".member-row").length).toBe(6);
+
+        document.querySelector('[data-tab="settings"]').click();
+        expect(document.querySelector("#serverSettingsForm .danger-zone").type).toBe("button");
+
         document.querySelector("#disconnectButton").click();
     });
 });

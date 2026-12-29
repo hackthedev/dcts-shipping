@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    <meta content="#111318" name="theme-color">
+    <meta content="#131415" name="theme-color">
     <meta content="DCTS multi-server management" name="description">
 
     <link href="/favicon.ico" rel="icon">
@@ -29,132 +29,90 @@
 
 <body>
     <div class="connection-view" id="connectionView">
-        <div class="connection-shell">
-            <aside class="connection-navigation">
-                <div>
-                    <h1>DCTS</h1>
-                    <p>Management</p>
-                </div>
-                <div class="connection-nav-entry is-active">
-                    Connection
-                </div>
-                <small>Session access only</small>
-            </aside>
+        <main class="connection-card">
+            <img class="connection-banner" src="/img/default_banner.png" alt="DCTS">
 
-            <main class="connection-card">
-                <header class="connection-copy">
-                    <h2>Connect</h2>
-                    <p>
-                        Paste the management session token printed in the DCTS terminal.
-                        The token is valid until DCTS restarts.
-                    </p>
+            <form class="connection-form" id="connectionForm">
+                <header>
+                    <h1>Management</h1>
+                    <p>Copy the session token from the DCTS terminal. It changes each time you restart DCTS.</p>
                 </header>
 
-                <form class="connection-form" id="connectionForm">
-                    <label class="field">
-                        <span>Session token</span>
-                        <div class="input-with-action">
-                            <input
-                                autocomplete="off"
-                                id="apiTokenInput"
-                                name="token"
-                                placeholder="Paste the token from the terminal"
-                                required
-                                spellcheck="false"
-                                type="password">
-                            <button
-                                aria-label="Show session token"
-                                class="input-action"
-                                id="toggleTokenVisibility"
-                                title="Show token"
-                                type="button">
-                                Show
-                            </button>
-                        </div>
-                    </label>
-
-                    <div class="connection-status" id="connectionStatus" role="alert"></div>
-
-                    <div class="connection-actions">
-                        <button class="button button-primary button-large" id="connectButton" type="submit">
-                            Connect
-                        </button>
-                        <button class="button button-secondary button-large" hidden id="connectionCancelButton" type="button">
-                            Back to management
+                <div class="field">
+                    <label for="apiTokenInput">Session token</label>
+                    <div class="input-with-action">
+                        <input
+                            autocomplete="off"
+                            id="apiTokenInput"
+                            name="token"
+                            placeholder="Paste your token"
+                            required
+                            spellcheck="false"
+                            type="password">
+                        <button
+                            aria-label="Show session token"
+                            class="input-action"
+                            id="toggleTokenVisibility"
+                            type="button">
+                            Show
                         </button>
                     </div>
-                </form>
-
-                <div class="connection-help">
-                    <div>
-                        <strong>Where do I find the token?</strong>
-                        <p>
-                            Start DCTS and look for
-                            <code>Management API session token: ...</code>.
-                        </p>
-                    </div>
-                    <a href="/docs/management-api.md" target="_blank" rel="noopener">Open API documentation</a>
                 </div>
-            </main>
-        </div>
+
+                <div class="connection-status" id="connectionStatus" role="alert"></div>
+
+                <button class="button button-primary button-large" id="connectButton" type="submit">
+                    Connect
+                </button>
+                <button class="button button-secondary" hidden id="connectionCancelButton" type="button">
+                    Back to management
+                </button>
+
+                <a href="/docs/management-api.md" target="_blank" rel="noopener">Management API documentation</a>
+            </form>
+        </main>
     </div>
 
     <div class="management-app" hidden id="managementApp">
-        <aside class="server-sidebar">
-            <div class="sidebar-brand">
-                <div>
-                    <strong>Server tree</strong>
-                </div>
-            </div>
+        <button id="serverMenu" aria-expanded="false" aria-controls="serverSidebar" type="button">
+            DCTS Management
+            <span>Servers</span>
+        </button>
+
+        <aside class="server-sidebar" id="serverSidebar">
+            <img class="sidebar-brand" src="/img/default_banner.png" alt="DCTS">
 
             <div class="sidebar-heading">
-                <span>Servers</span>
-                <button
-                    aria-label="Create server"
-                    class="button button-secondary button-small"
-                    id="openCreateServerButton"
-                    title="Create server"
-                    type="button">
-                    New server
+                <h2>Servers</h2>
+                <button class="text-button" id="openCreateServerButton" type="button">
+                    + New server
                 </button>
             </div>
 
             <div class="server-list" id="serverList"></div>
 
             <div class="sidebar-footer">
-                <button class="sidebar-action" id="refreshButton" type="button">
-                    Refresh data
+                <span id="syncState">Ready</span>
+                <button class="text-button" id="refreshButton" type="button">
+                    Refresh
                 </button>
-                <button class="sidebar-action" id="openConnectionButton" type="button">
+                <button class="text-button" id="openConnectionButton" type="button">
                     Connection
                 </button>
-                <button class="sidebar-action danger-text" id="disconnectButton" type="button">
+                <button class="text-button danger-text" id="disconnectButton" type="button">
                     Disconnect
                 </button>
             </div>
         </aside>
 
         <div class="workspace">
-            <header class="topbar">
-                <div class="app-title">
-                    <strong>DCTS Management</strong>
-                </div>
-                <div class="topbar-actions">
-                    <span class="sync-state" id="syncState">Ready</span>
-                    <button class="button button-secondary button-small" id="topRefreshButton" type="button">
-                        Reload
-                    </button>
-                </div>
-            </header>
-
-            <section class="server-header" id="serverHeader">
-                <div>
-                    <p class="eyebrow">Selected server</p>
+            <header class="server-header">
+                <div class="server-title">
                     <h1 id="serverTitle">No server selected</h1>
                     <div class="server-meta" id="serverMeta"></div>
                 </div>
                 <div class="server-actions" id="serverActions"></div>
-            </section>
+            </header>
 
             <nav aria-label="Management sections" class="tabs" id="tabs">
                 <button class="tab is-active" data-tab="overview" type="button">Overview</button>
@@ -170,20 +128,13 @@
                     <p>Waiting for the management API.</p>
                 </div>
             </main>
-
-            <footer class="statusbar">
-                <span id="statusConnection">Disconnected</span>
-                <span>Management API: localhost</span>
-                <span id="statusServer">No server selected</span>
-                <span id="statusUpdated">Ready</span>
-            </footer>
         </div>
     </div>
 
     <div class="progress-bar" id="progressBar"></div>
     <div aria-live="polite" class="toast-region" id="toastRegion"></div>
 
-    <dialog class="app-dialog" id="appDialog">
+    <dialog aria-labelledby="dialogTitle" class="app-dialog" id="appDialog">
         <div class="dialog-header">
             <div>
                 <p class="eyebrow" id="dialogEyebrow">Management</p>

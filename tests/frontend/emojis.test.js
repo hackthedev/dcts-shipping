@@ -1,4 +1,4 @@
-import {afterAll, describe, expect, test} from "bun:test";
+import {afterAll, describe, expect, spyOn, test} from "bun:test";
 import fs from "fs";
 import {getDefaultEmojis} from "../../modules/functions/Emoji.mjs";
 import {loadScript} from "./setup.js";
@@ -6,11 +6,15 @@ import {loadScript} from "./setup.js";
 describe("[Frontend] Emoji picker", () => {
     const userManager = window.UserManager;
     const socket = window.socket;
+    const loader = window.ElementLoader;
+    const requestFrame = window.requestAnimationFrame;
     const decode = window.HTMLImageElement.prototype.decode;
 
     afterAll(() => {
         window.UserManager = userManager;
         window.socket = socket;
+        window.ElementLoader = loader;
+        window.requestAnimationFrame = requestFrame;
         window.HTMLImageElement.prototype.decode = decode;
         document.querySelector("#emoji-box-container")?.remove();
         window.localStorage.removeItem("emoji-skin-tone");
@@ -19,6 +23,7 @@ describe("[Frontend] Emoji picker", () => {
 
     loadScript("../../public/js/core/purify.js", "DOMPurify");
     loadScript("../../public/js/libs/chat-tools/ChatTools.js", "ChatTools");
+    loadScript("../../public/js/core/ChatManager.js", "ChatManager");
     loadScript("../../public/js/emojis.js", "getEmojis", [
         "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji"
     ]);
@@ -39,15 +44,76 @@ describe("[Frontend] Emoji picker", () => {
         expect(originals.some(emoji => /-1f3f[b-f]/.test(emoji.code))).toBe(false);
     });
 
+    test("only the approved GIF origin skips the media proxy", () => {
+        const gif = "https://gifs.dcts.community/upload/abcd_preview";
+        expect(ChatManager.proxyUrl(gif)).toBe(gif);
+        expect(ChatManager.proxyUrl(encodeURIComponent(gif))).toBe(gif);
+        expect(ChatManager.proxyUrl("/img/default_pfp.png")).toBe("/img/default_pfp.png");
+
+        for (const other of [
+            "https://gifs.dcts.community.example.org",
+            "https://gifs.dcts.community@example.org",
+            "https://gifs.dcts.community:8443",
+            "http://gifs.dcts.community",
+            "https://another.example.org",
+            "http://localhost.example.org"
+        ]) {
+            const url = other + "/upload/abcd_preview";
+            expect(ChatManager.proxyUrl(url)).toBe("/proxy?url=" + encodeURIComponent(url));
+        }
+    });
+
+    test("the chat loads at the top and the picker loads at the bottom", async () => {
+        const chat = document.createElement("div");
+        const picker = document.createElement("div");
+        Object.defineProperty(picker, "scrollHeight", {value: 800});
+        Object.defineProperty(picker, "clientHeight", {value: 300});
+
+        let messages = 0;
+        let pages = 0;
+        await ChatManager.registerMessageInfiniteLoad(chat, () => messages++);
+        await ChatManager.registerMessageInfiniteLoad(picker, () => pages++, "bottom");
+
+        for (const element of [chat, picker]) {
+            element.scrollTop = 500;
+            element.dispatchEvent(new window.Event("scroll"));
+        }
+
+        expect(messages).toBe(0);
+        expect(pages).toBe(1);
+
+        for (const element of [chat, picker]) {
+            element.scrollTop = 0;
+            element.dispatchEvent(new window.Event("scroll"));
+        }
+
+        expect(messages).toBe(1);
+        expect(pages).toBe(1);
+    });
+
     test("scrolling loads more images and search includes unloaded emojis", async () => {
         document.body.innerHTML = `
             <div id="emoji-box-container">
+                <div id="emoji-box-header-container"></div>
                 <div id="emoji-entry-container"></div>
                 <div id="gif-entry-container"></div>
             </div>
         `;
 
         const hash = "a".repeat(64);
+        const progress = [];
+
+        window.requestAnimationFrame = callback => callback();
+        window.ElementLoader = {
+            start(header, options) {
+                progress.push(options.value);
+            },
+            setValue(header, value) {
+                progress.push(value);
+            },
+            stop() {}
+        };
+
         window.UserManager = {getID: () => 1, getToken: () => "test"};
         window.socket = {
             connected: true,
@@ -82,7 +148,8 @@ describe("[Frontend] Emoji picker", () => {
         expect(firstPage).toBeGreaterThan(0);
 
         content.scrollTop = 1;
-        await content.onscroll();
+        content.dispatchEvent(new window.Event("scroll"));
+        await Bun.sleep(0);
         expect(content.children.length).toBeGreaterThan(firstPage);
 
         const input = document.querySelector(".emoji-search-input");
@@ -95,13 +162,58 @@ describe("[Frontend] Emoji picker", () => {
         expect(content.children.length).toBe(1);
         expect(content.scrollTop).toBe(0);
 
-        await window.getGifs();
+        let finishPage;
+        let previews = new Promise(resolve => finishPage = resolve);
+
+        window.HTMLImageElement.prototype.decode = function () {
+            Object.defineProperty(this, "naturalWidth", {value: 160});
+            Object.defineProperty(this, "naturalHeight", {value: 120});
+            return previews;
+        };
+
+        const firstGifs = window.getGifs();
         const gifs = document.querySelector(".gif-entries-scroll");
+        await Bun.sleep(0);
+        expect(gifs.childElementCount).toBe(0);
+
+        finishPage();
+        await firstGifs;
+        await Bun.sleep(0);
+        expect(gifs.querySelector(".gif-entries").style.opacity).toBe("1");
+        expect(gifs.textContent).not.toContain("Loading...");
+        expect(progress).toHaveLength(21);
+        expect(progress[0]).toBe(0);
+        expect(progress[10]).toBe(50);
+        expect(progress[20]).toBe(100);
         expect(gifs.querySelectorAll("img").length).toBe(20);
+        const preview = gifs.querySelector("img");
+        expect(preview.src).toBe("https://gifs.dcts.community/upload/0_preview");
+        expect(gifs.querySelector("img").dataset.proxied).toBe("1");
+        expect(gifs.querySelector("img").dataset.originalUrl).toBe("https://gifs.dcts.community/upload/0");
+
+        previews = new Promise(resolve => finishPage = resolve);
         gifs.scrollTop = 1;
-        await gifs.onscroll();
+        const nextPage = gifs.infiniteLoad();
+        gifs.dispatchEvent(new window.Event("scroll"));
+        await Bun.sleep(0);
+        expect(gifs.querySelectorAll("img").length).toBe(20);
+
+        finishPage();
+        await nextPage;
+        expect(gifs.querySelectorAll(".gif-column").length).toBe(2);
         expect(gifs.querySelectorAll("img").length).toBe(30);
-        expect(gifs.onscroll).toBeNull();
+        expect(gifs.querySelectorAll("img[src$='_preview']").length).toBe(30);
+        expect(progress.slice(21)).toHaveLength(11);
+        expect(gifs.infiniteLoad).toBeNull();
+
+        const sendGif = spyOn(window, "sendGif").mockImplementation(() => {});
+        gifs.querySelector("img[data-original-url$='/20']").click();
+        expect(sendGif).toHaveBeenCalledWith("https://gifs.dcts.community/upload/20");
+        sendGif.mockRestore();
+
+        await getEmojis();
+        await window.getGifs();
+        expect(document.querySelector(".gif-entry")).toBe(preview);
 
         await getEmojis();
         content.firstElementChild.click();

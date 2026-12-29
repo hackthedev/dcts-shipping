@@ -7,7 +7,9 @@ import {getMemberAccountById} from "../../../../modules/functions/member.mjs";
 import {saveMemberToDB} from "../../../../modules/functions/mysql/helper.mjs";
 import {serverconfig} from "../../../../modules/functions/init/config.mjs";
 import {addBan, removeBan} from "../../../../modules/functions/ban-system/helpers.mjs";
-import {sendMessageToUser} from "../../../../modules/functions/main.mjs";
+import {getActiveServerId} from "../../../../modules/functions/servers.mjs";
+import {getNewDate} from "../../../../modules/functions/chat/main.mjs";
+import {escapeHtml, sendMessageToUser} from "../../../../modules/functions/main.mjs";
 import {io} from "../../../../modules/functions/init/sockets.mjs";
 import {addMute, removeMute} from "../../../../modules/functions/mute-system/helpers.mjs";
 import {signer} from "../../../../modules/functions/init/general.mjs";
@@ -38,8 +40,10 @@ export default new class {
             type: [value => (typeof value === "string") || value == null, "Type must be a string"],
         }
 
-        constructor(customData = {}) {
+        constructor(customData = {}, serverId = getActiveServerId()) {
             super();
+            this.serverId = serverId;
+
             this.data = {
                 id: null,
                 token: null,
@@ -74,71 +78,46 @@ export default new class {
             return new DM(this.data.id);
         }
 
-        disconnect(reason = null) {
-            let socketId = Tools.Sockets.getSocketFromMemberId(this.data.id);
-            if (!socketId) return {error: `No socket found with id ${this.data?.id}}`};
+        disconnect(reason = null, title = "You've been disconnected") {
+            let connections = 0;
 
-            try {
-                sendMessageToUser(socketId, {
-                    title: "You've been disconnected",
-                    message: reason ? `Reason:<br>${reason}` : "",
-                    buttons: {
-                        "0": {
-                            text: "Ok",
-                            events: "onclick='closeModal()'"
-                        }
-                    },
+            for (const socket of io.sockets.sockets.values()) {
+                if (String(socket.data?.memberId ?? socket.memberId) !== this.data.id) continue;
+
+                sendMessageToUser(socket.id, {
+                    title,
+                    message: reason ? `Reason:<br>${escapeHtml(reason)}` : "",
+                    buttons: {0: {text: "Ok", events: ""}},
                     type: "error",
                     displayTime: 600000,
                     wasDisconnected: true
                 });
 
-                io.sockets.sockets.get(socketId).disconnect();
-            } catch (ex) {
-                return {error: ex}
+                socket.disconnect(true);
+                connections++;
             }
 
-            return {error: null};
+            return {connections, error: connections ? null : "Member is not connected"};
         }
 
-        async unmute(...identifiers) {
-            identifiers = identifiers.filter(id => id !== undefined && id !== null);
-            if(identifiers?.length === 0) throw new Error("Identifier is required");
-            let result = await removeMute(...identifiers);
-            io.emit("updateMemberList");
+        async unmute(identifier = this.data.id) {
+            let result = await removeMute(identifier, this.serverId);
+
+            io?.emit("updateMemberList");
             return result;
         }
 
-        async mute({
-                       issuerMemberId = "system",
-                       duration = "perma",
-                       reason = ""
-                   }) {
+        async mute({issuerMemberId = "system", duration = "perma", reason = ""} = {}) {
+            let result = await addMute({
+                serverId: this.serverId,
+                identifier: this.data.id || signer.normalizePublicKey(this.data.publicKey),
+                issuerId: issuerMemberId,
+                until: duration === "perma" ? -1 : getNewDate(duration).getTime(),
+                reason
+            });
 
-            let muteResult = null;
-            if(this.data.publicKey){
-                muteResult = await addMute({
-                    identifier: signer.normalizePublicKey(this.data.publicKey),
-                    issuerId: issuerMemberId,
-                    duration,
-                    reason,
-                })
-            }
-            else if(this.data.id){
-                muteResult = addMute({
-                    identifier: this.data.id,
-                    issuerId: issuerMemberId,
-                    duration,
-                    reason,
-                })
-            }
-            else{
-                throw new Error("Neighter a member id or public key was found")
-            }
-
-            this.save();
-            io.emit("updateMemberList");
-            return muteResult;
+            io?.emit("updateMemberList");
+            return result;
         }
 
         async save() {
@@ -159,38 +138,19 @@ export default new class {
             return true;
         }
 
-        async unban(identifier) {
-            let result = null;
-            if (this.data.publicKey) {
-                result = await removeBan(identifier)
-            }
-            if (this.data.id) {
-                result = await removeBan(identifier)
-            }
-
-            return result;
+        async unban(identifier = this.data.id) {
+            return await removeBan(identifier, this.serverId);
         }
 
-        async ban({bannedBy = "system", reason = "", until = -1}) {
-            let result = null;
-            if (this.data.publicKey) {
-                result = await addBan({
-                    identifier: this.data.publicKey,
-                    bannedBy,
-                    reason,
-                    until
-                })
-            }
-            if (this.data.id) {
-                result = await addBan({
-                    identifier: this.data.id,
-                    bannedBy,
-                    reason,
-                    until
-                })
-            }
-
-            return result;
+        async ban({bannedBy = "system", reason = "", until = Date.UTC(9999, 0, 1, 12)} = {}) {
+            return await addBan({
+                serverId: this.serverId,
+                identifier: this.data.id || this.data.publicKey,
+                publicKey: this.data.isVerifiedKey ? this.data.publicKey : null,
+                bannedBy,
+                reason,
+                until
+            });
         }
 
         setOnboarding(boolean) {

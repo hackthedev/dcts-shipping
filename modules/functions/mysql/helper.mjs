@@ -2,9 +2,6 @@ import {queryDatabase} from "./mysql.mjs";
 import Logger from "@hackthedev/terminal-logger"
 import fs from "fs";
 import {spawn} from "child_process";
-import JSONTools from "@hackthedev/json-tools";
-import {getMessageObjectById} from "../../sockets/resolveMessage.mjs";
-import {autoAnonymizeMessage} from "../main.mjs";
 import {serverconfig} from "../init/config.mjs";
 import {cleanMemberData} from "../member.mjs";
 import {assertSafeUrl, safeAgent} from "../network.mjs";
@@ -201,98 +198,6 @@ export function encodeToBase64(jsonString) {
 
 export function decodeFromBase64(base64String) {
     return decodeURIComponent(atob(base64String));
-}
-
-
-export async function markInboxMessageAsRead(memberId, inboxId) {
-    if (!memberId) throw new Error("No member id provided");
-    if (!inboxId) throw new Error("No inbox id provided");
-
-    if(!inboxId.includes("-")){
-        await queryDatabase(
-            `UPDATE inbox SET isRead = 1 WHERE memberId = ? AND inboxId = ?`,
-            [memberId, inboxId]
-        );
-    }
-    else{
-        await queryDatabase(
-            `UPDATE inbox SET isRead = 1 WHERE memberId = ? AND customId = ?`,
-            [memberId, inboxId]
-        );
-    }
-}
-
-
-export async function addInboxMessage(memberId, data = {}, type = "general", customId = null) {
-    return null
-    /*
-    return await inbox.setInboxEntry({
-        targetId: memberId,
-        type,
-        customId,
-        data,
-    })
-
-     */
-}
-
-export async function getInboxMessages({
-                                           memberId,
-                                           index = -1,
-                                           inboxId = null,
-                                           onlyUnread = false
-                                       } = {}) {
-    return null;
-    index = Number(index ?? -1);
-
-    if (inboxId !== null) {
-        const query = `SELECT *
-                       FROM inbox
-                       WHERE inboxId = ? LIMIT 50`;
-        return await queryDatabase(query, [inboxId]);
-    }
-
-    if (index === -1 && !onlyUnread) {
-        const query = `SELECT *
-                       FROM inbox
-                       WHERE memberId = ?
-                       ORDER BY createdAt DESC LIMIT 100`;
-        return await queryDatabase(query, [memberId]);
-    }
-
-    let inboxEntries = await getUnreadInbox(memberId, index);
-
-    if(inboxEntries?.length > 0){
-        for(let i = 0; i < inboxEntries.length; i++){
-            let inboxEntry = inboxEntries[i];
-
-            if(inboxEntry?.data) inboxEntry.data = JSONTools.tryParse(inboxEntry.data);
-            if(inboxEntry?.data?.messageId){
-                inboxEntry.message = (await autoAnonymizeMessage(memberId, await getMessageObjectById(inboxEntry.data.messageId)))?.message ?? null
-            }
-        }
-    }
-
-    return inboxEntries;
-
-    async function getUnreadInbox(memberId, index = -1){
-        if(index !== -1){
-            const query = `SELECT *
-                       FROM inbox
-                       WHERE memberId = ?
-                         AND createdAt < ?
-                         AND isRead = 0
-                       ORDER BY createdAt DESC LIMIT 50`;
-            return await queryDatabase(query, [memberId, index]);
-        }
-
-        const query = `SELECT *
-                       FROM inbox
-                       WHERE memberId = ?
-                         AND isRead = 0
-                       ORDER BY createdAt DESC LIMIT 50`;
-        return await queryDatabase(query, [memberId]);
-    }
 }
 
 

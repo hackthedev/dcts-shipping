@@ -28,6 +28,7 @@ const dom = {
     apiTokenInput: document.querySelector("#apiTokenInput"),
     toggleTokenVisibility: document.querySelector("#toggleTokenVisibility"),
     managementApp: document.querySelector("#managementApp"),
+    serverMenu: document.querySelector("#serverMenu"),
     serverList: document.querySelector("#serverList"),
     serverTitle: document.querySelector("#serverTitle"),
     serverMeta: document.querySelector("#serverMeta"),
@@ -35,9 +36,6 @@ const dom = {
     tabs: document.querySelector("#tabs"),
     viewRoot: document.querySelector("#viewRoot"),
     syncState: document.querySelector("#syncState"),
-    statusConnection: document.querySelector("#statusConnection"),
-    statusServer: document.querySelector("#statusServer"),
-    statusUpdated: document.querySelector("#statusUpdated"),
     progressBar: document.querySelector("#progressBar"),
     toastRegion: document.querySelector("#toastRegion"),
     appDialog: document.querySelector("#appDialog"),
@@ -47,7 +45,6 @@ const dom = {
     dialogCloseButton: document.querySelector("#dialogCloseButton"),
     openCreateServerButton: document.querySelector("#openCreateServerButton"),
     refreshButton: document.querySelector("#refreshButton"),
-    topRefreshButton: document.querySelector("#topRefreshButton"),
     openConnectionButton: document.querySelector("#openConnectionButton"),
     disconnectButton: document.querySelector("#disconnectButton"),
 };
@@ -91,7 +88,6 @@ function setConnectionStatus(message, tone = "") {
 
 function setSyncState(message) {
     dom.syncState.textContent = message;
-    dom.statusUpdated.textContent = message;
 }
 
 function beginBusy() {
@@ -107,23 +103,11 @@ function endBusy() {
 }
 
 function hint(tone, title, message) {
-    const labels = {
-        note: "NOTE",
-        info: "INFO",
-        warning: "WARNING",
-        error: "ERROR",
-    };
     return createElement(
         "div",
         {className: `notice ${tone}`},
-        createElement("span", {
-            className: "notice-label",
-            text: labels[tone] ?? "NOTE",
-        }),
-        createElement("div", null,
-            createElement("strong", {text: title}),
-            createElement("p", {text: message}),
-        ),
+        createElement("strong", {text: title}),
+        createElement("p", {text: message}),
     );
 }
 
@@ -150,6 +134,7 @@ function showConnectionView({cancelable = false} = {}) {
     dom.connectionView.hidden = false;
     dom.managementApp.hidden = true;
     dom.connectionCancelButton.hidden = !cancelable;
+    setTokenVisibility(false);
     dom.apiTokenInput.value = state.api?.token || storageGet(STORAGE_TOKEN);
     setConnectionStatus("");
     dom.apiTokenInput.focus();
@@ -158,6 +143,7 @@ function showConnectionView({cancelable = false} = {}) {
 function showManagementApp() {
     dom.connectionView.hidden = true;
     dom.managementApp.hidden = false;
+    dom.serverMenu.setAttribute("aria-expanded", "false");
 }
 
 function disconnect({message = "", clearToken = true} = {}) {
@@ -171,9 +157,9 @@ function disconnect({message = "", clearToken = true} = {}) {
     state.caddy = null;
     state.management = null;
     state.permissions = {};
-    dom.statusConnection.textContent = "Disconnected";
-    dom.statusConnection.classList.remove("is-connected");
-    dom.statusServer.textContent = "No server selected";
+    state.memberFilter = "";
+    state.activeTab = "overview";
+
     if (clearToken) storageDelete(STORAGE_TOKEN);
     dom.apiTokenInput.value = "";
     showConnectionView();
@@ -206,8 +192,7 @@ async function connect(event) {
         ]);
         state.api = candidate;
         state.permissions = permissions ?? {};
-        dom.statusConnection.textContent = "Connected";
-        dom.statusConnection.classList.add("is-connected");
+
         storageSet(STORAGE_TOKEN, candidate.token);
         setConnectionStatus(
             `Connected to ${result.health?.service || "DCTS management"}.`,
@@ -238,10 +223,7 @@ function renderServerList() {
     dom.serverList.replaceChildren();
 
     if (state.servers.length === 0) {
-        dom.serverList.append(createElement("div", {
-            className: "empty-state",
-            style: {minHeight: "130px", padding: "18px"},
-        }, createElement("p", {text: "No servers found."})));
+        dom.serverList.append(createElement("p", {text: "No servers found."}));
         return;
     }
 
@@ -254,14 +236,16 @@ function renderServerList() {
                 className: `server-entry ${active ? "is-active" : ""}`.trim(),
                 attrs: {
                     type: "button",
-                    title: `${server.name || "DCTS Server"} · Port ${server.port}`,
+                    "aria-current": active ? "true" : null,
+                    title: `${server.name || "DCTS Server"} · ${status.label} · Port ${server.port}`,
                 },
                 on: {
                     click: () => selectServer(server.id),
                 },
             },
             createElement("span", {
-                className: `server-entry-status ${status.tone}`,
+                className: `status-dot ${status.tone}`,
+                attrs: {title: status.label},
             }),
             createElement(
                 "span",
@@ -272,7 +256,7 @@ function renderServerList() {
                 }),
                 createElement("span", {
                     className: "server-entry-meta",
-                    text: `#${server.id} · ${server.url || "localhost"} · :${server.port}`,
+                    text: `${server.url || "localhost"}:${server.port}`,
                 }),
             ),
         );
@@ -286,80 +270,42 @@ function renderServerHeader() {
 
     if (!server) {
         dom.serverTitle.textContent = "No server selected";
+        dom.serverTitle.removeAttribute("title");
         dom.serverMeta.replaceChildren();
-        dom.statusServer.textContent = "No server selected";
         return;
     }
 
     const status = serverStatus(server);
     dom.serverTitle.textContent = server.name || "DCTS Server";
-    dom.statusServer.textContent = `Server ${server.id}: ${server.name || "DCTS Server"}`;
+    dom.serverTitle.title = dom.serverTitle.textContent;
+
     dom.serverMeta.replaceChildren(
+        createElement("span", {className: `status-dot ${status.tone}`}),
+        createElement("span", {text: status.label}),
         createElement("span", {
-            className: `server-meta-item ${status.tone}`,
-            text: status.label,
-        }),
-        createElement("span", {
-            className: "server-meta-item",
-            text: `Server ID ${server.id}`,
-        }),
-        createElement("span", {
-            className: "server-meta-item",
-            text: `Port ${server.port}`,
-        }),
-        createElement("span", {
-            className: "server-meta-item",
+            className: "server-url",
             text: server.url || "localhost",
+            attrs: {title: server.url || "localhost"},
         }),
     );
 
-    const runtime = server.runtime ?? {};
-    if (runtime.running) {
+    if (server.runtime?.running) {
         dom.serverActions.append(
-            button("Restart", {
-                variant: "secondary",
-                size: "small",
-            }, () => runServerAction("restart")),
-            button("Stop", {
-                variant: "danger",
-                size: "small",
-            }, () => runServerAction("stop")),
+            button("Restart", {}, () => runServerAction("restart")),
+            button("Stop", {variant: "danger"}, () => runServerAction("stop")),
         );
     } else {
         dom.serverActions.append(
-            button("Start", {
-                variant: "success",
-                size: "small",
-            }, () => runServerAction("start")),
+            button("Start", {variant: "success"}, () => runServerAction("start")),
         );
     }
-
-    dom.serverActions.append(
-        button("Settings", {
-            variant: "secondary",
-            size: "small",
-        }, () => setActiveTab("settings")),
-        button("Members", {
-            variant: "secondary",
-            size: "small",
-        }, () => setActiveTab("members")),
-        button("Caddy", {
-            variant: "secondary",
-            size: "small",
-        }, () => setActiveTab("caddy")),
-    );
-
-    dom.serverActions.append(
-        button("Delete server", {
-            variant: "danger",
-            size: "small",
-        }, deleteSelectedServer),
-    );
 }
 
 function renderTabs() {
     for (const tab of dom.tabs.querySelectorAll("[data-tab]")) {
-        tab.classList.toggle("is-active", tab.dataset.tab === state.activeTab);
+        const active = tab.dataset.tab === state.activeTab;
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-current", active ? "page" : "false");
     }
 }
 
@@ -390,7 +336,7 @@ function renderNoServers() {
         {className: "empty-state"},
         createElement("h2", {text: "No DCTS servers yet"}),
         createElement("p", {
-            text: "Create the first logical server. Its database rows, worker and optional Caddy route will be created together.",
+            text: "Create a server to configure its settings, members and Caddy route.",
         }),
         button("Create server", {
             variant: "primary",
@@ -467,10 +413,15 @@ async function loadSelectedServerData(serverId = state.selectedServerId) {
 }
 
 async function selectServer(serverId) {
+    dom.serverMenu.setAttribute("aria-expanded", "false");
+
     const id = String(serverId);
     if (id === String(state.selectedServerId) && state.server) return;
 
     state.selectedServerId = id;
+    state.memberFilter = "";
+    dom.viewRoot.scrollTop = 0;
+
     state.server = null;
     state.members = [];
     state.roles = [];

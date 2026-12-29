@@ -349,7 +349,7 @@ document.addEventListener("DOMContentLoaded", function () {
             ".image-embed-container img",
             ".video-embed",
             ".emoji-entry img",
-            ".gif-entriey",
+            ".gif-entry",
             ".message-container .contentRows img",
             "#popup-content img",
         ],
@@ -399,6 +399,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     socket.on('receiveDeleteMessage', async function (data) {
         try {
+            if (Inbox.mentions.some(item => item.messageId === (data.messageId ?? data))) {
+                Inbox.updateInboxMessageEntries();
+            }
+
             var message = getMessageElementFromId(data.messageId ?? data)
             if (!message) {
                 console.warn("Couldnt get message object in delete event", data);
@@ -519,7 +523,6 @@ async function addNewMessageToChatLog(message, type = null) {
     // we will instead show the notification icon and return;
     if (message?.room !== UserManager.getChannel() && type === null) {
         ChatManager.setChannelMarker(message.channel, true);
-        await updateUIIndicators(message)
         return console.warn("Not showing message");
     }
 
@@ -552,7 +555,7 @@ async function addNewMessageToChatLog(message, type = null) {
     }
 
     displayAwaitedMessages(getContentMainContainer())
-    await updateUIIndicators(message)
+    if (type !== "dm") Inbox.markDisplayedMessagesAsRead();
 
     if (isScrolledDown) {
         ChatTools.Scroll.scrollDown(getContentMainContainer());
@@ -574,14 +577,6 @@ function registerMessageCreateEvent() {
             });
         })
     });
-}
-
-async function updateUIIndicators(message) {
-    if (message.channel === UserManager.getChannel()) await Inbox.markAsRead(`${UserManager.getID()}-${message.messageId}`)
-
-    setTimeout(() => {
-        Inbox.updateInboxMessageEntries()
-    }, 500)
 }
 
 function initQuillShit(customQuill = null){
@@ -1538,12 +1533,6 @@ async function displayMessagesInElement({
                 });
             }
 
-            // this will help with the mentions etc
-            if (Inbox.isUnread(message?.messageId) && message?.messageId) {
-                console.log("is unread")
-                await Inbox.markAsRead(Inbox.getInboxIdFromMessageId(message.messageId))
-            }
-
             loaded++;
             let percent = (loaded / data.length) * 100
             ElementLoader.setValue(channelbar, percent)
@@ -1656,7 +1645,7 @@ async function getChatlog(container, index = -1, appendTop = false, preventDispa
         Clock.stop("load_messages_total")
         ElementLoader.stop(channelbar);
 
-        Inbox.updateInboxMessageEntries();
+        Inbox.markDisplayedMessagesAsRead();
 
         await EventDispatcher.send("getChatLog_finish", {
             container, index, appendTop, channelId, channelType: await getCurrentChannelType(channelId), firstElement: refElement, preventDispatch

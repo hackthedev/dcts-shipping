@@ -26,26 +26,30 @@
 }
 
 #gif-entry-container .gif-entries-scroll {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior-y: contain;
+}
+
+#gif-entry-container .gif-column {
+    flex: 1;
+    min-width: 0;
 }
 
 #gif-entry-container .gif-entries {
-    columns: 2;
-    column-gap: 6px;
-    column-fill: balance;
-    width: 100%;
+    display: flow-root;
 }
 
 #gif-entry-container .gif-entries .gif-entry-wrapper {
-    display: inline-block;
-    vertical-align: top;
+    display: block;
     position: relative;
     overflow: hidden;
     width: 100%;
-    break-inside: avoid;
     border-radius: 8px;
     margin-bottom: 6px;
 }

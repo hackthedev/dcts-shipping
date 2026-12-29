@@ -2,7 +2,7 @@ import {getSetting, setSetting} from "../functions/servers.mjs";
 import { loginAttempts, xssFilters } from "../../index.mjs";
 import {getNewDate, getSocketIp} from "../functions/chat/main.mjs";
 import { findAndVerifyUser, } from "../functions/main.mjs";
-import {banIp, getBan, removeBan, unbanIp} from "../functions/ban-system/helpers.mjs";
+import {banIp, checkMemberBan, getBan, removeBan, unbanIp} from "../functions/ban-system/helpers.mjs";
 import {serverconfig} from "../functions/init/config.mjs";
 
 export default (io) => (socket) => {
@@ -54,6 +54,9 @@ export default (io) => (socket) => {
         let loginCheck = await findAndVerifyUser(member.loginName, member.password);
 
         if (loginCheck.result === true) {
+            let ban = await checkMemberBan(null, loginCheck.member);
+            if (ban.result) return response({error: ban.text});
+
             response({ error: null, member: loginCheck.member })
         }
         else if (loginCheck.result === false) {

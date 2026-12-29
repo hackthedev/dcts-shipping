@@ -64,6 +64,10 @@ beforeAll(async () => {
         async reloadAll() {
             return [];
         },
+        async request(serverId, message) {
+            this.calls.push([message.action, serverId, message.memberId]);
+            return {connections: 1};
+        },
     };
 
     fakeCaddy = {
@@ -232,6 +236,65 @@ describe("Management members and roles", () => {
         expect(created.body.role.info.name).toBe("Management Role");
         expect(created.body.role.permissions.readMessages).toBe(1);
         customRoleId = created.body.role.info.id;
+    });
+
+    test("moderates only members of the selected server", async () => {
+        const path = `/api/servers/${SERVER_ID}/members`;
+
+        for (const action of ["kick", "ban", "timeout"]) {
+            const outside = await request(`${path}/${OUTSIDE_MEMBER_ID}/${action}`, {
+                method: "POST",
+                body: {minutes: 5},
+            });
+            expect(outside.response.status).toBe(404);
+        }
+
+        const kick = await request(`${path}/${MEMBER_ID}/kick`, {method: "POST"});
+        expect(kick.response.status).toBe(200);
+        expect(fakeWorkers.calls.at(-1)).toEqual(["kick", SERVER_ID, MEMBER_ID]);
+
+        const member = await request(`${path}/${MEMBER_ID}`);
+        expect(member.body.isBanned).toBe(false);
+    });
+
+    test("bans and unbans on one server without changing the global account", async () => {
+        const path = `/api/servers/${SERVER_ID}/members/${MEMBER_ID}`;
+        const ban = await request(`${path}/ban`, {method: "POST", body: {reason: "spam"}});
+
+        expect(ban.response.status).toBe(200);
+        expect((await request(path)).body.isBanned).toBe(true);
+
+        const rows = await queryDatabase("SELECT serverId, reason FROM bans WHERE memberId = ?", [MEMBER_ID]);
+        expect(rows).toEqual([{serverId: SERVER_ID, reason: "spam"}]);
+
+        const unban = await request(`${path}/ban`, {method: "DELETE"});
+        expect(unban.response.status).toBe(200);
+        expect((await request(path)).body.isBanned).toBe(false);
+    });
+
+    test("validates, expires and removes chat timeouts", async () => {
+        const path = `/api/servers/${SERVER_ID}/members/${MEMBER_ID}`;
+
+        for (const minutes of [0, -1, 0.5, 10081, true]) {
+            const result = await request(`${path}/timeout`, {method: "POST", body: {minutes}});
+            expect(result.response.status).toBe(400);
+        }
+
+        const start = Date.now();
+        const timeout = await request(`${path}/timeout`, {method: "POST", body: {minutes: 5}});
+        expect(timeout.response.status).toBe(200);
+
+        const member = await request(path);
+        expect(member.body.isMuted).toBe(true);
+        expect(member.body.timeoutUntil).toBeGreaterThanOrEqual(start + 300_000);
+        expect(member.body.timeoutUntil).toBeLessThanOrEqual(Date.now() + 300_000);
+
+        await queryDatabase("UPDATE mutes SET until = 1 WHERE serverId = ? AND identifier = ?", [SERVER_ID, MEMBER_ID]);
+        expect((await request(path)).body.isMuted).toBe(false);
+
+        await request(`${path}/timeout`, {method: "POST", body: {minutes: 10}});
+        await request(`${path}/timeout`, {method: "DELETE"});
+        expect((await request(path)).body.isMuted).toBe(false);
     });
 
     test("updates onboarding while keeping public keys read-only", async () => {

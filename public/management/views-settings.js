@@ -83,28 +83,27 @@ function renderSettings() {
         "section",
         {className: "content-card"},
         createElement("header", null,
-            createElement("h2", {text: "General server settings"}),
+            createElement("h2", {text: "General"}),
             createElement("p", {
-                text: "Changing a port restarts the worker automatically. Other changes are loaded into the running worker without a restart.",
+                text: "Changing the port restarts the worker. Other changes apply immediately.",
             }),
         ),
         createElement(
             "div",
             {className: "form-grid"},
             field("Server name", textInput("name", server.name, {required: true})),
-            field("Description", textInput("description", server.description)),
             field("Port", textInput("port", server.port, {
                 type: "number",
                 min: 1,
                 max: 65535,
                 required: true,
             })),
-            field("Domain / URL", textInput("url", server.url || "localhost", {
-                span: true,
+            field("Description", textInput("description", server.description), {span: true}),
+            field("Domain", textInput("url", server.url || "localhost", {
                 placeholder: "chat.example.com",
             }), {
                 span: true,
-                help: "Use a hostname without http:// or https://. Caddy uses this value for the server route.",
+                help: "Caddy uses this hostname for the server route. Leave out http:// and https://.",
             }),
         ),
     );
@@ -114,9 +113,6 @@ function renderSettings() {
         {className: "content-card"},
         createElement("header", null,
             createElement("h2", {text: "Limits and rates"}),
-            createElement("p", {
-                text: "These values are stored per logical server.",
-            }),
         ),
         createElement(
             "div",
@@ -166,7 +162,7 @@ function renderSettings() {
         "section",
         {className: "content-card"},
         createElement("header", null,
-            createElement("h2", {text: "Feature switches"}),
+            createElement("h2", {text: "Features"}),
         ),
         createElement(
             "div",
@@ -195,7 +191,13 @@ function renderSettings() {
         basic,
         limits,
         toggles,
-        createElement("div", {className: "form-actions"}, submit),
+        createElement("div", {className: "form-actions"},
+            button("Delete server", {
+                variant: "danger",
+                className: "danger-zone",
+            }, deleteSelectedServer),
+            submit,
+        ),
     );
 
     form.addEventListener("submit", async event => {
@@ -220,35 +222,7 @@ function renderSettings() {
         }
     });
 
-    const side = createElement(
-        "aside",
-        {className: "settings-aside"},
-        createElement(
-            "div",
-            {className: "panel"},
-            createElement("div", {className: "panel-header"},
-                createElement("div", null,
-                    createElement("h2", {text: "Server identity"}),
-                    createElement("p", {text: "Read-only database information."}),
-                ),
-            ),
-            createElement("div", {className: "panel-body"},
-                keyValueList({
-                    "Server id": server.id,
-                    "Configured URL": server.url || "localhost",
-                    "Worker state": serverStatus(server).label,
-                    "Caddy": state.caddy?.available ? "Available" : "Unavailable",
-                }),
-            ),
-        ),
-    );
-
-    dom.viewRoot.replaceChildren(createElement(
-        "div",
-        {className: "settings-layout"},
-        form,
-        side,
-    ));
+    dom.viewRoot.replaceChildren(form);
 }
 
 const NUMBER_FIELDS = new Set([
@@ -309,7 +283,7 @@ function renderManagementAccess() {
             {className: "access-row"},
             input,
             loopback.has(value) ? createElement("span", {
-                className: "meta-chip",
+                className: "field-help",
                 text: "Always allowed",
             }) : remove,
         );
@@ -337,13 +311,8 @@ function renderManagementAccess() {
             createElement("header", null,
                 createElement("h2", {text: "Management access"}),
                 createElement("p", {
-                    text: "These addresses may use the management interface through this DCTS server.",
+                    text: "Only the addresses below can access management through this server. Local access is always allowed.",
                 }),
-            ),
-            hint(
-                "note",
-                "Loopback stays enabled",
-                "127.0.0.1 and ::1 cannot be removed. The management API itself never binds to a public interface.",
             ),
             createElement("div", {className: "access-toolbar"},
                 createElement("span", {

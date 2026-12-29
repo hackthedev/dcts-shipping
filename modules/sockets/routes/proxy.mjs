@@ -1,36 +1,23 @@
-import path from "path";
-import crypto from "crypto";
+import {pipeline} from "node:stream/promises";
 import fetch from "node-fetch";
 import {rateLimit} from "../../functions/ratelimit.mjs";
 import {app} from "../../functions/init/web.mjs";
-import fs from "fs";
-import Logger from "../../functions/logger.mjs";
 import {assertSafeHost, isBlockedIp, safeAgent} from "../../functions/network.mjs";
 
 export {assertSafeHost, isBlockedIp};
 
-const CACHE_DIR = "./cache/proxy";
-const TTL = 1000 * 60 * 60 * 24;
 const MAX_BYTES = 10 * 1024 * 1024;
 
-setInterval(() => {
-    if (!fs.existsSync(CACHE_DIR)) return;
+async function* limitImageSize(body) {
+    let size = 0;
 
-    const now = Date.now();
-    for (const f of fs.readdirSync(CACHE_DIR)) {
-        if (f.endsWith(".type")) continue;
+    for await (let chunk of body) {
+        size += chunk.length;
+        if (size > MAX_BYTES) throw new Error("Image too large");
 
-        const file = path.join(CACHE_DIR, f);
-
-        try {
-            const age = now - fs.statSync(file).mtimeMs;
-            if (age > TTL) {
-                fs.unlinkSync(file);
-                if (fs.existsSync(file + ".type")) fs.unlinkSync(file + ".type");
-            }
-        } catch {}
+        yield chunk;
     }
-}, 1000 * 60 * 30);
+}
 
 function normalizeType(type) {
     return String(type || "").split(";")[0].trim().toLowerCase();
@@ -60,72 +47,51 @@ app.get("/proxy", proxyLimiter, async (req, res) => {
         return res.status(400).send("Invalid URL");
     }
 
-    if (!["http:", "https:"].includes(parsed.protocol)) {
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
         return res.status(400).send("Invalid URL");
     }
 
-    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
-
-    const hash = crypto.createHash("sha1").update(parsed.toString()).digest("hex");
-    const file = path.join(CACHE_DIR, hash);
-    const typefile = file + ".type";
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
 
     try {
         await assertSafeHost(parsed.hostname);
 
-        if (fs.existsSync(file) && fs.existsSync(typefile)) {
-            const age = Date.now() - fs.statSync(file).mtimeMs;
-
-            if (age < TTL) {
-                const type = normalizeType(fs.readFileSync(typefile, "utf8"));
-                if (!isAllowedImageType(type)) {
-                    try { fs.unlinkSync(file); } catch {}
-                    try { fs.unlinkSync(typefile); } catch {}
-                    return res.status(415).send("Blocked content type");
-                }
-
-                res.setHeader("Content-Type", type);
-                res.setHeader("X-Content-Type-Options", "nosniff");
-                return fs.createReadStream(file).pipe(res);
-            }
-
-            try { fs.unlinkSync(file); } catch {}
-            try { fs.unlinkSync(typefile); } catch {}
-        }
-
-        const r = await fetch(parsed.toString(), {
-            timeout: 7000,
+        const response = await fetch(parsed, {
+            method: req.method,
             redirect: "error",
             agent: safeAgent(parsed),
-            size: MAX_BYTES
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7000)])
         });
 
-        if (!r.ok) {
-            Logger.debug(`Discord CDN returned ${r.status}: ${r.statusText}`);
-            return res.status(r.status).send("Fetch failed");
+        if (!response.ok) {
+            response.body.destroy();
+            return res.status(response.status).send("Fetch failed");
         }
 
-        const type = normalizeType(r.headers.get("content-type"));
+        const type = normalizeType(response.headers.get("content-type"));
         if (!isAllowedImageType(type)) {
+            response.body.destroy();
             return res.status(415).send("Blocked content type");
         }
 
-        const ws = fs.createWriteStream(file);
-        await new Promise((resolve, reject) => {
-            r.body.pipe(ws);
-            r.body.on("error", reject);
-            ws.on("error", reject);
-            ws.on("finish", resolve);
-        });
-
-        fs.writeFileSync(typefile, type);
+        if (Number(response.headers.get("content-length")) > MAX_BYTES) {
+            response.body.destroy();
+            return res.status(413).send("Image too large");
+        }
 
         res.setHeader("Content-Type", type);
         res.setHeader("X-Content-Type-Options", "nosniff");
-        fs.createReadStream(file).pipe(res);
-    } catch (Err){
-        Logger.debug(Err)
-        res.status(500).send("Proxy error");
+        res.setHeader("Cache-Control", "no-store");
+
+        if (req.method === "HEAD") return res.end();
+
+        await pipeline(response.body, limitImageSize, res);
+    } catch (error) {
+        if (res.destroyed) return;
+        if (res.headersSent) return res.destroy();
+
+        res.status(error.name === "AbortError" ? 504 : 502).send("Proxy error");
     }
 });
 

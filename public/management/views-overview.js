@@ -1,53 +1,71 @@
 function renderOverview() {
     const server = state.server;
-    const status = serverStatus(server);
-    const runtime = server.runtime ?? {};
+    const runtime = selectedServerSummary()?.runtime;
 
-    const summary = createElement(
+    const details = createElement(
         "section",
         {className: "content-card"},
         createElement("header", null,
-            createElement("h2", {text: server.name || "DCTS Server"}),
-            createElement("p", {
-                text: server.description || "No description has been configured for this server.",
-            }),
+            createElement("h2", {text: "Server details"}),
+            server.description && createElement("p", {text: server.description}),
         ),
-        createElement(
-            "div",
-            {className: "panel-body"},
-            propertyGrid({
-                "Server ID": server.id,
-                "State": status.label,
-                "Worker port": server.port,
-                "URL": server.url || "localhost",
-                "Worker thread": runtime.threadId ?? "-",
-                "Members": state.members.length,
-                "Roles": state.roles.length,
-                "Upload storage": `${server.maxUploadStorageMb} MB`,
+        keyValueList({
+            "Server ID": server.id,
+            "Worker port": server.port,
+            "Worker thread": runtime?.threadId ?? "—",
+            "Upload storage": `${formatNumber(server.maxUploadStorageMb)} MB`,
+            "Registration": booleanSetting(server.registration_enabled) ? "Open" : "Closed",
+            "Caddy": caddyStatus(),
+        }),
+    );
+
+    const roles = createElement(
+        "section",
+        {className: "content-card"},
+        createElement("h2", {text: `Server roles (${state.roles.length})`}),
+        createElement("div", {className: "role-pills"}, sortedRoles().map(rolePill)),
+    );
+
+    const members = createElement(
+        "section",
+        {className: "content-card recent-members"},
+        createElement("header", null,
+            createElement("h2", {text: "Recently joined"}),
+            state.members.length > 0 && button(`View all (${state.members.length})`, {
+                className: "text-button",
+            }, () => {
+                state.memberFilter = "";
+                setActiveTab("members");
             }),
         ),
     );
 
-    const notices = [];
-    if (!state.caddy?.enabled) {
-        notices.push(hint(
-            "warning",
-            "Caddy is disabled",
-            "DCTS was started with --skip-caddy. Routes can still be stored, but no Caddyfile entries will be written.",
-        ));
-    } else if (!state.caddy?.available) {
-        notices.push(hint(
-            "warning",
-            "Caddy is unavailable",
-            "The management API is connected, but the configured Caddyfile could not be opened.",
+    if (!state.members.length) {
+        members.append(createElement("p", {text: "No members yet."}));
+    }
+
+    for (const member of state.members.slice(-5).reverse()) {
+        members.append(createElement(
+            "button",
+            {
+                className: "recent-member",
+                attrs: {type: "button"},
+                on: {click: () => openMemberDialog(member.id)},
+            },
+            memberAvatar(member),
+            memberName(member),
+            createElement("span", {text: member.joined ? new Date(member.joined).toLocaleDateString() : ""}),
         ));
     }
 
     dom.viewRoot.replaceChildren(createElement(
         "div",
         {className: "view-stack"},
-        summary,
-        ...notices,
+        createElement("div", {className: "overview"},
+            createElement("div", {className: "view-stack"}, details, state.roles.length > 0 && roles),
+            members,
+        ),
+        caddyWarning(),
     ));
 }
 

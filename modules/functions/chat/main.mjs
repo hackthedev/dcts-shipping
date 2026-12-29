@@ -786,6 +786,8 @@ export function getNewDate(offset) {
         hour: 1000 * 60 * 60,
         days: 1000 * 60 * 60 * 24,
         day: 1000 * 60 * 60 * 24,
+        weeks: 1000 * 60 * 60 * 24 * 7,
+        week: 1000 * 60 * 60 * 24 * 7,
         months: "months",
         month: "months",
         years: "years",

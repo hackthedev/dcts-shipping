@@ -188,6 +188,11 @@ GET    /api/servers/:serverId/members?includeSystem=true
 GET    /api/servers/:serverId/members/:memberId
 PATCH  /api/servers/:serverId/members/:memberId
 DELETE /api/servers/:serverId/members/:memberId/public-key
+POST   /api/servers/:serverId/members/:memberId/kick
+POST   /api/servers/:serverId/members/:memberId/ban
+DELETE /api/servers/:serverId/members/:memberId/ban
+POST   /api/servers/:serverId/members/:memberId/timeout
+DELETE /api/servers/:serverId/members/:memberId/timeout
 
 GET    /api/servers/:serverId/members/:memberId/roles
 PUT    /api/servers/:serverId/members/:memberId/roles
@@ -200,6 +205,12 @@ DELETE /api/members/:memberId
 Member accounts are global, while membership and role assignments are scoped to a DCTS server. The system account is excluded by default; use `?includeSystem=true` to include it. Newly created servers start with an empty member list.
 
 Membership is inferred from the server-scoped `role_members` rows. Assigning a role to a global account through *`PUT /api/servers/:serverId/roles/:roleId/members`* therefore also associates that account with the server if it was not associated before.
+
+Moderation applies only to the selected server. All three POST requests accept an optional `reason` of up to 500 characters.
+
+- A kick disconnects the member's active sessions. They can reconnect immediately. An offline member returns HTTP 409.
+- A ban disconnects the member and prevents rejoining until the ban is removed.
+- A timeout blocks chat messages for the specified number of minutes. Send a body such as `{"minutes":10,"reason":"Spam"}`. The duration must be a whole number from 1 to 10080. Use DELETE to end a timeout early.
 
 The member patch endpoint accepts the following fields:
 

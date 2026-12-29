@@ -116,16 +116,3 @@ function keyValueList(values) {
     return list;
 }
 
-function propertyGrid(values) {
-    const grid = createElement("div", {className: "property-grid"});
-    for (const [label, value] of Object.entries(values)) {
-        grid.append(createElement(
-            "div",
-            {className: "property-item"},
-            createElement("span", {className: "property-label", text: label}),
-            createElement("strong", {className: "property-value", text: value ?? "-"}),
-        ));
-    }
-    return grid;
-}
-

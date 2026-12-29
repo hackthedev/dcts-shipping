@@ -1,11 +1,16 @@
 let emojiGroups = [];
 let defaultEmojis = [];
 const emojisById = new Map();
+const gifPreviews = new Map();
 let emojiRequest;
 let ac = null;
 
 function getEmojiContainerElement() {
     return document.querySelector("#emoji-box-container");
+}
+
+function getEmojiPickerHeaderElement() {
+    return document.getElementById("emoji-box-header-container");
 }
 
 async function fetchEmojis() {
@@ -310,9 +315,10 @@ function closeEmojiBox() {
     const emojiBox = getEmojiContainerElement();
     if (!emojiBox) return;
 
+    ElementLoader.stop(getEmojiPickerHeaderElement());
     emojiBox.style.display = "none";
     emojiBox.querySelector("#emoji-entry-container").replaceChildren();
-    emojiBox.querySelector("#gif-entry-container").replaceChildren();
+    clearGifContainer(emojiBox.querySelector("#gif-entry-container"));
 }
 
 function isOnlyText(html) {
@@ -463,63 +469,93 @@ function sendGif(url) {
 }
 
 
-async function waitForPickerImages(container) {
+async function waitForPickerImages(container, onProgress = null) {
     const images = container.querySelectorAll("img");
-    await Promise.allSettled([...images].map(image => image.decode()));
+    let loaded = 0;
+
+    await Promise.allSettled([...images].map(async image => {
+        try {
+            await image.decode();
+        } finally {
+            loaded++;
+            if (onProgress) onProgress(loaded / images.length * 100);
+        }
+    }));
 }
 
-function loadPickerEntries(container, loadPage) {
-    container.textContent = "Loading...";
-    container.scrollTop = 0;
+function loadPickerEntries(container, loadPage, displayPage = batch => container.appendChild(batch)) {
+    container.replaceChildren();
 
     let page = 0;
     let loading = false;
 
     async function loadMore() {
-        if (loading) return;
+        if (loading || !container.isConnected) return;
         loading = true;
 
         const batch = document.createDocumentFragment();
         const hasMore = await loadPage(batch, page);
-        await waitForPickerImages(batch);
+        if (!container.isConnected || container.infiniteLoad !== loadMore) return;
 
-        if (!container.isConnected || container.onscroll !== onScroll) return;
-
-        if (page === 0) {
-            container.textContent = batch.childElementCount ? "" : "No results found";
+        if (batch.childElementCount) {
+            await displayPage(batch);
+            if (container.infiniteLoad !== loadMore) return;
+        } else if (!container.childElementCount && !hasMore) {
+            container.textContent = "No results found";
         }
 
-        container.appendChild(batch);
         page++;
         loading = false;
 
         if (!hasMore) {
-            container.onscroll = null;
+            container.infiniteLoad = null;
         } else if (container.clientHeight && container.scrollHeight <= container.clientHeight) {
             await loadMore();
         }
     }
 
-    function onScroll() {
-        if (container.scrollTop <= 0) return;
-        if (ChatTools.Scroll.isScrolledToBottom(container, 120)) return loadMore();
-    }
-
-    container.onscroll = onScroll;
+    ChatManager.registerMessageInfiniteLoad(container, loadMore, "bottom");
     return loadMore();
 }
 
+function clearGifContainer(container) {
+    let expires = Date.now() + 5 * 60_000;
+
+    for (let image of container.querySelectorAll(".gif-entries:nth-child(-n+2) img.gif-entry")) {
+        if (!image.naturalWidth) continue;
+
+        image.remove();
+        gifPreviews.set(image.dataset.originalUrl, {image, expires});
+    }
+
+    while (gifPreviews.size > 40) {
+        gifPreviews.delete(gifPreviews.keys().next().value);
+    }
+
+    container.replaceChildren();
+}
+
 function createGifEntry(gif) {
-    const host = gif.host || "gifs.dcts.community";
-    const url = ChatTools.Sanitize.stripHTML(`https://${host}/upload/${gif.fileHash}`);
+    const server = gif.host ? `https://${gif.host}` : ChatManager.gifServer;
+    const url = ChatTools.Sanitize.stripHTML(`${server}/upload/${gif.fileHash}`);
 
     const wrapper = document.createElement("div");
     wrapper.className = "gif-entry-wrapper";
 
-    const image = document.createElement("img");
-    image.className = "gif-entry";
-    image.src = url;
-    image.onclick = () => sendGif(url);
+    let cached = gifPreviews.get(url);
+    gifPreviews.delete(url);
+
+    let image = cached?.image;
+    if (!image || cached.expires <= Date.now()) {
+        image = document.createElement("img");
+        image.className = "gif-entry";
+        image.referrerPolicy = "no-referrer";
+        image.src = ChatManager.proxyUrl(`${url}_preview`);
+        image.dataset.proxied = "1";
+        image.dataset.originalUrl = url;
+        image.onclick = () => sendGif(url);
+    }
+
     wrapper.appendChild(image);
 
     if (gif.isNSFW || gif.isSensitive) {
@@ -536,10 +572,14 @@ function createGifEntry(gif) {
 }
 
 function getGifs() {
+    const header = getEmojiPickerHeaderElement();
     const gifContainer = document.getElementById("gif-entry-container");
     getEmojiContainerElement().querySelector(".emoji-variants")?.remove();
     document.getElementById("emoji-entry-container").style.display = "none";
     gifContainer.style.display = "flex";
+
+    let existingSearch = gifContainer.querySelector("#gif-searchbar-input");
+    if (existingSearch) return existingSearch.focus();
 
     gifContainer.innerHTML = `
         <div id="gif-searchbar">
@@ -552,31 +592,96 @@ function getGifs() {
     const input = gifContainer.querySelector("#gif-searchbar-input");
     const results = gifContainer.querySelector(".gif-entries-scroll");
     let searchTimeout;
+    let request = 0;
+
+    async function displayGifsInPicker(batch) {
+        if (!results.childElementCount) {
+            results.innerHTML = `
+                <div class="gif-column"></div>
+                <div class="gif-column"></div>
+            `;
+        }
+
+        const columns = Array.from(results.children, column => ({
+            element: column,
+            height: column.offsetHeight,
+            list: document.createElement("div")
+        }));
+
+        const width = columns[0].element.clientWidth;
+        const gap = parseFloat(getComputedStyle(results).columnGap) || 0;
+
+        for (const image of batch.querySelectorAll("img")) {
+            if (!image.naturalWidth) continue;
+
+            const column = columns[0].height <= columns[1].height ? columns[0] : columns[1];
+
+            column.list.appendChild(image.parentElement);
+            column.height += width * image.naturalHeight / image.naturalWidth + gap;
+        }
+
+        await Promise.all(columns.map(async column => {
+            if (!column.list.childElementCount) return;
+
+            column.list.className = "gif-entries";
+            await ChatTools.Dom.hideElement(column.list, 0);
+            await ChatTools.Dom.showElement(column.list, 0);
+
+            column.element.appendChild(column.list);
+        }));
+    }
 
     function search() {
         if (!input.isConnected) return;
 
         const query = input.value.trim();
+        let allGifs;
+
+        if (results.childElementCount) clearGifContainer(results);
 
         return loadPickerEntries(results, async (batch, page) => {
-            const response = await queryGifSearch(query, page);
-            if (!input.isConnected || input.value.trim() !== query) return;
-            if (!response.gifs?.length) return;
+            const current = ++request;
+            ElementLoader.start(header, {
+                style: "linear",
+                color: "hsl(from var(--main) h s calc(l * 8))",
+                value: 0
+            });
 
-            const list = document.createElement("div");
-            list.className = "gif-entries";
+            const response = allGifs ?? await queryGifSearch(query, page);
+            if (!input.isConnected || current !== request) return;
 
-            for (const gif of response.gifs) {
-                if (gif?.fileHash) list.appendChild(createGifEntry(gif));
+            let {gifs, hasMore} = response;
+            if (!gifs?.length) {
+                ElementLoader.stop(header);
+                return;
             }
 
-            batch.appendChild(list);
-            return response.hasMore;
-        });
+            if (hasMore == null) {
+                allGifs = response;
+                const start = page * 20;
+                hasMore = gifs.length > start + 20;
+                gifs = gifs.slice(start, start + 20);
+            }
+
+            for (const gif of gifs) {
+                if (gif?.fileHash) batch.appendChild(createGifEntry(gif));
+            }
+
+            await waitForPickerImages(batch, percent => {
+                if (input.isConnected && current === request) ElementLoader.setValue(header, percent);
+            });
+
+            if (!input.isConnected || current !== request) return;
+            ElementLoader.stop(header);
+
+            return hasMore;
+        }, displayGifsInPicker);
     }
 
     input.oninput = () => {
-        results.onscroll = null;
+        request++;
+        results.infiniteLoad = null;
+        ElementLoader.stop(header);
         clearTimeout(searchTimeout);
         searchTimeout = setTimeout(search, 400);
     };
@@ -676,10 +781,12 @@ function registerEmojiVariants(entry, emoji, select) {
 }
 
 async function getEmojis(callback = null) {
+    ElementLoader.stop(getEmojiPickerHeaderElement());
+
     const gifContainer = document.getElementById("gif-entry-container");
     const emojiContainer = document.getElementById("emoji-entry-container");
     gifContainer.style.display = "none";
-    gifContainer.replaceChildren();
+    clearGifContainer(gifContainer);
     emojiContainer.style.display = "flex";
 
     const existingSearch = emojiContainer.querySelector(".emoji-search-input");
@@ -722,8 +829,6 @@ async function getEmojis(callback = null) {
         input.focus();
     };
 
-    content.addEventListener("scroll", closeVariants);
-
     function selectEmoji(emoji) {
         closeEmojiBox();
         if (callback) return callback(emoji);
@@ -733,13 +838,12 @@ async function getEmojis(callback = null) {
     }
 
     function displayEmojis() {
-        closeVariants();
-
         const query = input.value.trim();
         const entries = query ? searchEmojis(query) : activeGroup?.emojis ?? [];
         const limit = 72;
 
-        return loadPickerEntries(content, (batch, page) => {
+        return loadPickerEntries(content, async (batch, page) => {
+            closeVariants();
             const start = page * limit;
 
             for (const emoji of entries.slice(start, start + limit)) {
@@ -765,6 +869,7 @@ async function getEmojis(callback = null) {
                 batch.appendChild(entry);
             }
 
+            await waitForPickerImages(batch);
             return entries.length > start + limit;
         });
     }

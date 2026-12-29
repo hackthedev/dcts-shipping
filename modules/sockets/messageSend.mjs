@@ -227,7 +227,7 @@ export default (io) => (socket) => {
                     // msgCount is incremented in saveChatMessage()
 
                     // Save the Chat Message to file
-                    saveChatMessage(member, member.editedMsgId);
+                    await saveChatMessage(member, member.editedMsgId);
 
                     // Remove user from typing
                     var username = serverconfig.servermembers[member?.author?.id]?.name;

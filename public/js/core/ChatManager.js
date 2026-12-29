@@ -3,6 +3,8 @@ class ChatManager {
     static showedGlitch = false;
     static connectionLost = false;
     static wasConnected = false;
+    static gifServer = "https://gifs.dcts.community";
+    static directMediaOrigins = new Set([this.gifServer]);
 
     static navigateUrl(url){
         if(!url) throw new Error("Missing url or data!");
@@ -200,18 +202,22 @@ class ChatManager {
         }
     }
 
-    static async registerMessageInfiniteLoad(element, callback = null) {
+    static async registerMessageInfiniteLoad(element, callback = null, direction = "top") {
         if (!element) throw new Error("Element for infinite scroll not found");
 
-        if (!element.getAttribute("data-scroll-init")) {
-            element.addEventListener("scroll", async function () {
-                if (element.scrollTop === 0) {
-                    if (callback && typeof callback === "function") await callback(element);
-                }
-            });
+        if (direction === "bottom") element.scrollTop = 0;
+        element.infiniteLoad = callback;
+        if (element.getAttribute("data-scroll-init")) return;
 
-            element.setAttribute("data-scroll-init", true)
-        }
+        element.addEventListener("scroll", async function () {
+            if (direction === "bottom") {
+                if (element.scrollTop <= 0 || !ChatTools.Scroll.isScrolledToBottom(element, 120)) return;
+            } else if (element.scrollTop !== 0) return;
+
+            if (typeof element.infiniteLoad === "function") await element.infiniteLoad(element);
+        });
+
+        element.setAttribute("data-scroll-init", true);
     }
 
     static goBackToChatWindowFromPopup(popupId) {
@@ -933,14 +939,11 @@ class ChatManager {
                     <div id="headerRight">
                         <div class="headerIcon help" onclick="ChatManager.showInstanceInfo()"></div>
                         <div class="headerIcon donators" onclick="UserManager.showDonatorList('https://dcts.community/donations/');"></div>
-                        <div class="headerIcon inbox">
-                            <span id="inbox-indicator"></span>
-        
-                            ${await Inbox.getContentHTML()}
-                        </div>
+                        ${Inbox.getContentHTML()}
                     </div>
                     `;
 
+                Inbox.init();
                 UserManager.displayServerBadges();
                 displayDiscoveredHosts()
                 resolve(null)
@@ -1127,19 +1130,27 @@ class ChatManager {
     }
 
     static proxyUrl(url) {
-        url = decodeURIComponent(url)
+        if (this.normalizeVar(url) == null) return "";
 
-        // its important to return "" and not null,
-        // because otherwise the client will try to fetch the image "null"
-        if(this.normalizeVar(url) == null) return "";
+        try {
+            if (!url.includes(":")) url = decodeURIComponent(url);
 
-        if (url.startsWith(window.location.origin)) return url;
-        if (url.startsWith(window.location.origin)) return encodeURIComponent(url);
-        if (url.startsWith("data:")) return (url);
-        if (url.startsWith("/upload") || url.startsWith("upload/")) return (url);
-        if (url.startsWith("/emojis") || url.startsWith("emojis/")) return (url);
-        if (url.startsWith("/img") || url.startsWith("img/")) return (url);
-        return `/proxy?url=${encodeURIComponent(url)}`
+            if (url.startsWith("data:")) return url;
+            if (url.startsWith("/upload") || url.startsWith("upload/")) return url;
+            if (url.startsWith("/emojis") || url.startsWith("emojis/")) return url;
+            if (url.startsWith("/img") || url.startsWith("img/")) return url;
+
+            if (/^https?:\/\//i.test(url)) {
+                let target = new URL(url);
+                let direct = target.origin === window.location.origin || this.directMediaOrigins.has(target.origin);
+
+                if (direct && !target.username && !target.password) return target.href;
+            }
+
+            return `/proxy?url=${encodeURIComponent(url)}`;
+        } catch {
+            return "";
+        }
     }
 
     static async resolveMember(memberId) {

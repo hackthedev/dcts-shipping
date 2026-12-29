@@ -125,6 +125,7 @@ export async function removeFixtures() {
     const channelPlaceholders = [...TEST_CHANNEL_IDS].map(() => "?").join(", ");
 
     await queryDatabase(`DELETE FROM messages WHERE authorId IN (${memberPlaceholders})`, ids);
+    await queryDatabase(`DELETE FROM inbox WHERE type = 'mention' AND targetId IN (${memberPlaceholders})`, ids);
     await queryDatabase(`DELETE FROM message_logs WHERE authorId IN (${memberPlaceholders})`, ids);
     await queryDatabase(`DELETE FROM messages WHERE room IN (${channelPlaceholders})`, [...TEST_CHANNEL_IDS]);
     await queryDatabase(`DELETE FROM bans WHERE memberId IN (${memberPlaceholders}) OR issuerId IN (${memberPlaceholders})`, [...ids, ...ids]);

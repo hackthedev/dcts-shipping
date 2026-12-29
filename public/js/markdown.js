@@ -162,8 +162,10 @@ async function markdown(msg, msgid) {
         if (existing) continue;
 
         let proxy = ChatManager.proxyUrl(url);
+        let target = new URL(url);
+        let isGif = target.origin === ChatManager.gifServer && /^\/upload\/[a-f0-9]{64}(_preview|_medium)?$/i.test(target.pathname);
 
-        let [media, urlMeta] = await Promise.all([
+        let [media, urlMeta] = isGif ? ["image"] : await Promise.all([
             checkMediaTypeAsync(url),
             getUrlMeta(url)
         ]);
@@ -253,7 +255,7 @@ async function checkMediaTypeAsync(url) {
         // try to cache urls etc for speed
         let cachedMediaType = localStorage.getItem(`mediaType_cache_${url}`);
         if(cachedMediaType && cachedMediaType !== "unkown") {
-            resolve(cachedMediaType)
+            return resolve(cachedMediaType)
         }
 
         socket.emit("checkMediaUrlCache", {

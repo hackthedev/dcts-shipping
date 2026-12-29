@@ -7,7 +7,6 @@ function openCreateServerDialog() {
 
     form.append(
         createElement("div", null,
-            createElement("h3", {text: "New logical server"}),
             createElement("p", {
                 text: "The server ID and port can be left empty. DCTS chooses the next available values.",
             }),
@@ -15,7 +14,7 @@ function openCreateServerDialog() {
         createElement(
             "div",
             {className: "form-grid"},
-            field("Server id", textInput("id", "", {
+            field("Server ID", textInput("id", "", {
                 placeholder: "2",
             })),
             field("Name", textInput("name", "DCTS Server", {
@@ -81,10 +80,7 @@ function openCreateServerDialog() {
         }
     });
 
-    openDialog("Create server", form, {
-        eyebrow: "Multi-server setup",
-        wide: true,
-    });
+    openDialog("Create server", form);
 }
 
 function openDialog(title, content, {

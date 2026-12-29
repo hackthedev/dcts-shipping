@@ -59,7 +59,6 @@ import JSONTools from "@hackthedev/json-tools";
 import {getCache, setCache} from "./modules/functions/ip-cache.mjs";
 import {emitErrorToTestingClient} from "./modules/sockets/onErrorTesting.mjs";
 import {checkAndUnbanPublicKey} from "./modules/functions/ban-system/helpers.mjs";
-import {getMessageObjectById} from "./modules/sockets/resolveMessage.mjs";
 import {getMemberHighestUploadLimit} from "./modules/functions/chat/helper.mjs";
 import {initPluginSystem} from "./modules/sockets/routes/plugins.mjs";
 
@@ -488,28 +487,7 @@ export async function initDCTSServer() {
                 if (member?.publicKey !== publicKey || !member?.isVerifiedKey) return null;
                 return member.id;
             },
-            beforeReturn: async (req, res, inbox) => {
-                if (Array.isArray(inbox) && inbox.length > 0) {
-                    for (let i = inbox.length - 1; i >= 0; i--) {
-                        let item = inbox[i];
-
-                        if (item.type === "dm" && item.data?.serverId !== getActiveServerId()) {
-                            inbox.splice(i, 1);
-                            continue;
-                        }
-
-                        let itemType = item?.type;
-
-                        // chat mentions
-                        if (itemType === "mention") {
-                            let messageId = item?.data?.messageId;
-                            if (!messageId || messageId?.length !== 12) continue;
-
-                            item.data = await getMessageObjectById(messageId);
-                        }
-                    }
-                }
-            }
+            beforeReturn: DCTS.Inbox.beforeReturn
         });
 
         await inbox.init();
@@ -1199,31 +1177,40 @@ async function copySetupWizardCustoms() {
 
 if (!isMainThread) {
     parentPort.on("message", async message => {
-        if (message?.type !== "reload-runtime-config") return;
+        if (!message?.requestId) return;
+
+        const response = {
+            type: "worker-response",
+            requestId: message.requestId,
+            serverId: getActiveServerId(),
+        };
 
         try {
-            const freshConfig = await getServerRuntimeConfig(
-                getActiveServerId(),
-                serverconfig,
-            );
-            replaceServerConfig(freshConfig);
-            await loadMembersFromDB();
-            io?.emit("updateMemberList");
-            parentPort.postMessage({
-                type: "runtime-config-reloaded",
-                requestId: message.requestId,
-                serverId: getActiveServerId(),
-            });
+            if (message.type === "reload-runtime-config") {
+                const freshConfig = await getServerRuntimeConfig(getActiveServerId(), serverconfig);
+                replaceServerConfig(freshConfig);
+                await loadMembersFromDB();
+
+                io?.emit("updateMemberList");
+                response.result = {running: true, reloaded: true};
+            } else if (message.type === "moderate-member") {
+                if (message.action === "kick" || message.action === "ban") {
+                    const member = new DCTS.Members.Builder({id: message.memberId});
+                    const title = message.action === "ban" ? "You have been banned" : "You have been kicked";
+                    const {connections} = member.disconnect(message.reason, title);
+                    response.result = {connections};
+                }
+
+                io.emit("updateMemberList");
+            } else {
+                return;
+            }
         } catch (error) {
-            Logger.error(`Could not reload runtime config for server ${getActiveServerId()}`);
             Logger.error(error);
-            parentPort.postMessage({
-                type: "runtime-config-reload-failed",
-                requestId: message.requestId,
-                serverId: getActiveServerId(),
-                error: error?.message ?? String(error),
-            });
+            response.error = error?.message ?? String(error);
         }
+
+        parentPort.postMessage(response);
     });
 
     setImmediate(async () => {

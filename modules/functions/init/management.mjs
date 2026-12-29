@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import Logger from "@hackthedev/terminal-logger";
 import {safeTokenCompare} from "../main.mjs";
+import DCTS from "../../../sdk/v1/backend/dcts_sdk.mjs";
 import {queryDatabase} from "../mysql/mysql.mjs";
 import {sanitizeHTML, stripHTML} from "../sanitizing/functions.mjs";
 import {
@@ -879,8 +880,9 @@ function sanitizeMember(row) {
         joined: Number(row.joined ?? 0),
         isOnline: Boolean(row.isOnline),
         lastOnline: Number(row.lastOnline ?? 0),
-        isBanned: Boolean(row.isBanned),
-        isMuted: Boolean(row.isMuted),
+        isBanned: Number(row.banUntil) > Date.now(),
+        isMuted: Number(row.timeoutUntil) === -1 || Number(row.timeoutUntil) > Date.now(),
+        timeoutUntil: row.timeoutUntil == null ? null : Number(row.timeoutUntil),
         type: row.type ?? null,
         isVerifiedKey: Boolean(row.isVerifiedKey),
         publicKey: row.publicKey ?? null,
@@ -916,17 +918,26 @@ async function memberBelongsToServer(serverId, memberId) {
     return rows.length > 0;
 }
 
-async function listMembersForServer(serverId, {includeSystem = false} = {}) {
-    const rows = await queryDatabase(
-        `SELECT DISTINCT m.*
+async function getServerMemberRows(serverId, {memberId = null, includeSystem = false} = {}) {
+    const params = [serverId];
+    if (memberId) params.push(memberId);
+
+    return await queryDatabase(
+        `SELECT DISTINCT m.*, b.until AS banUntil, t.until AS timeoutUntil
          FROM members m
-         INNER JOIN role_members rm
-             ON rm.memberId = m.id
-            AND rm.serverId = ?
-         ${includeSystem ? "" : "WHERE m.id <> 'system'"}
+         INNER JOIN role_members rm ON rm.memberId = m.id
+         LEFT JOIN bans b ON b.serverId = rm.serverId AND b.memberId = m.id
+         LEFT JOIN mutes t ON t.serverId = rm.serverId AND t.identifier = m.id
+         WHERE rm.serverId = ?
+           ${includeSystem ? "" : "AND m.id <> 'system'"}
+           ${memberId ? "AND m.id = ?" : ""}
          ORDER BY m.joined ASC, m.name ASC`,
-        [serverId],
+        params,
     );
+}
+
+async function listMembersForServer(serverId, {includeSystem = false} = {}) {
+    const rows = await getServerMemberRows(serverId, {includeSystem});
     const roles = await getServerRoles(serverId);
 
     return rows.map(row => {
@@ -941,8 +952,9 @@ async function listMembersForServer(serverId, {includeSystem = false} = {}) {
 }
 
 async function getMemberForServer(serverId, memberId) {
-    const row = await getMemberRow(memberId);
-    if (!row || !(await memberBelongsToServer(serverId, memberId))) {
+    const [row] = await getServerMemberRows(serverId, {memberId});
+
+    if (!row) {
         throw httpError(404, "member_not_found", "Member not found on this server");
     }
     const roles = await getServerRoles(serverId);
@@ -1514,6 +1526,60 @@ async function handleMembers(ctx, req, res, serverId, memberId = null) {
     throw httpError(405, "method_not_allowed", "Method not allowed");
 }
 
+async function handleMemberModeration(ctx, req, res, serverId, memberId, action) {
+    const remove = req.method === "DELETE" && action !== "kick";
+    if (req.method !== "POST" && !remove) {
+        throw httpError(405, "method_not_allowed", "Method not allowed");
+    }
+
+    const [row] = await getServerMemberRows(serverId, {memberId});
+    if (!row) {
+        throw httpError(404, "member_not_found", "Member not found on this server");
+    }
+
+    const member = new DCTS.Members.Builder(row, serverId);
+    const body = await readJsonBody(req, ctx.bodyLimit);
+    const reason = normalizeLimitedText(body.reason ?? "", "reason", 500);
+
+    if (action === "ban") {
+        if (remove) await member.unban();
+        else await member.ban({reason});
+    }
+
+    if (action === "timeout") {
+        if (remove) {
+            await member.unmute();
+        } else {
+            const minutes = body.minutes;
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080) {
+                throw httpError(400, "invalid_value", "Timeout duration must be between 1 and 10080 whole minutes");
+            }
+
+            await member.mute({duration: `${minutes} minutes`, reason});
+        }
+    }
+
+    let worker;
+
+    try {
+        worker = await ctx.workerManager.request(serverId, {
+            type: "moderate-member",
+            action: remove ? `un${action}` : action,
+            memberId,
+            reason,
+        });
+    } catch (error) {
+        if (action === "kick") throw error;
+        worker = {error: error.message};
+    }
+
+    if (action === "kick" && !worker?.connections) {
+        throw httpError(409, "member_offline", "This member is not connected to this server.");
+    }
+
+    sendJson(res, 200, {memberId, worker});
+}
+
 async function handleMemberPublicKey(ctx, req, res, serverId, memberId) {
     if (req.method !== "DELETE") {
         throw httpError(405, "method_not_allowed", "Method not allowed");
@@ -1901,6 +1967,11 @@ async function routeRequest(ctx, req, res) {
 
     if (resource === "members") {
         const memberId = segments[4] ? normalizeMemberId(segments[4]) : null;
+        if (memberId && segments.length === 6 && ["ban", "kick", "timeout"].includes(segments[5])) {
+            await handleMemberModeration(ctx, req, res, serverId, memberId, segments[5]);
+            return;
+        }
+
         if (segments[5] === "public-key") {
             if (segments.length !== 6 || !memberId) {
                 throw httpError(404, "not_found", "Endpoint not found");

@@ -248,6 +248,16 @@ class ManagementApi {
         );
     }
 
+    async moderateMember(serverId, memberId, action, {remove = false, reason, minutes} = {}) {
+        return await this.request(
+            this.path(serverId, `/members/${encodeURIComponent(memberId)}/${action}`),
+            {
+                method: remove ? "DELETE" : "POST",
+                body: remove ? undefined : {reason, minutes},
+            },
+        );
+    }
+
     async clearMemberPublicKey(serverId, memberId) {
         return await this.request(
             this.path(

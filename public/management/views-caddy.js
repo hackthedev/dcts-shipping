@@ -1,10 +1,29 @@
+function caddyStatus() {
+    if (!state.caddy?.enabled) return "Disabled";
+
+    return state.caddy.available ? "Available" : "Unavailable";
+}
+
+function caddyWarning() {
+    if (!state.caddy?.enabled) {
+        return hint(
+            "warning",
+            "Caddy is disabled",
+            "DCTS was started with --skip-caddy. You can save routes, but DCTS won't write them to the Caddyfile.",
+        );
+    }
+
+    if (!state.caddy.available) {
+        return hint(
+            "warning",
+            "Caddy is unavailable",
+            "Check that DCTS can access the Caddyfile and the Caddy executable.",
+        );
+    }
+}
+
 function renderCaddy() {
     const caddy = state.caddy ?? {};
-    const statusText = !caddy.enabled
-        ? "Disabled"
-        : caddy.available
-            ? "Available"
-            : "Unavailable";
     const form = createElement("form", {className: "dialog-section"});
     const saveButton = button("Save route", {
         variant: "primary",
@@ -82,15 +101,7 @@ function renderCaddy() {
     dom.viewRoot.replaceChildren(createElement(
         "div",
         {className: "view-stack"},
-        !caddy.enabled || !caddy.available
-            ? hint(
-                "warning",
-                `Caddy is ${statusText.toLowerCase()}`,
-                caddy.enabled
-                    ? "The API cannot access the configured Caddyfile or the caddy executable."
-                    : "DCTS was started with --skip-caddy. Database settings still work.",
-            )
-            : null,
+        caddyWarning(),
         createElement(
             "div",
             {className: "caddy-grid"},
@@ -98,8 +109,8 @@ function renderCaddy() {
                 "section",
                 {className: "content-card"},
                 createElement("header", null,
-                    createElement("h2", {text: "Caddy" }),
-                    createElement("p", {text: `Status: ${statusText}`}),
+                    createElement("h2", {text: "Caddy"}),
+                    createElement("p", {text: `Status: ${caddyStatus()}`}),
                 ),
                 form,
             ),
@@ -109,7 +120,7 @@ function renderCaddy() {
                 createElement("header", null,
                     createElement("h2", {text: "Generated configuration"}),
                     createElement("p", {
-                        text: `Config id: ${caddy.configId || "—"}`,
+                        text: `Config ID: ${caddy.configId || "—"}`,
                     }),
                 ),
                 createElement("pre", {

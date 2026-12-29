@@ -114,6 +114,7 @@ export default (io) => (socket) => {
         if (rid && rid.length !== 12) return response?.({ error: "invalid roomId" });
 
         await member.DM.markAsRead(mid || null, rid || null);
+        socket.to(request.id).emit("updateUnread");
 
         response?.({ error: null });
     });

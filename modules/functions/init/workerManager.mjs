@@ -115,7 +115,7 @@ export class WorkerManager {
             restartTimer: null,
             readyResolve: null,
             readyReject: null,
-            reloadRequests: new Map(),
+            requests: new Map(),
             readyPromise: null,
         };
         record.readyPromise = new Promise((resolve, reject) => {
@@ -200,11 +200,11 @@ export class WorkerManager {
         if (!record.ready) {
             record.readyReject?.(new Error(`Worker for server ${id} was stopped`));
         }
-        for (const request of record.reloadRequests.values()) {
+        for (const request of record.requests.values()) {
             clearTimeout(request.timeout);
             request.reject(new Error(`Worker for server ${id} was stopped`));
         }
-        record.reloadRequests.clear();
+        record.requests.clear();
 
         try {
             await record.worker.terminate();
@@ -227,34 +227,36 @@ export class WorkerManager {
     }
 
     async reload(serverId, timeout = this.reloadTimeout) {
+        const result = await this.request(serverId, {type: "reload-runtime-config"}, timeout);
+        return result ?? {running: false, reloaded: false};
+    }
+
+    async request(serverId, message, timeout = this.reloadTimeout) {
         const id = normalizeServerId(serverId);
         const record = this.workers.get(id);
-        if (!record || !record.ready) {
-            return {running: false, reloaded: false};
-        }
+        if (!record?.ready || record.stopping) return null;
 
         const requestId = crypto.randomUUID();
-        const responsePromise = new Promise((resolve, reject) => {
+        return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
-                record.reloadRequests.delete(requestId);
-                reject(new Error(`Worker for server ${id} did not reload in time`));
+                record.requests.delete(requestId);
+                reject(new Error(`Worker for server ${id} did not respond in time`));
             }, timeout);
             timer.unref?.();
-            record.reloadRequests.set(requestId, {
+            record.requests.set(requestId, {
                 resolve,
                 reject,
                 timeout: timer,
             });
-        });
 
-        record.worker.postMessage({
-            type: "reload-runtime-config",
-            requestId,
-            serverId: id,
+            try {
+                record.worker.postMessage({...message, requestId, serverId: id});
+            } catch (error) {
+                clearTimeout(timer);
+                record.requests.delete(requestId);
+                reject(error);
+            }
         });
-
-        await responsePromise;
-        return {running: true, reloaded: true};
     }
 
     async reloadAll({continueOnError = true} = {}) {
@@ -309,21 +311,15 @@ export class WorkerManager {
             return;
         }
 
-        if (message?.type === "runtime-config-reloaded") {
-            const request = record.reloadRequests.get(message.requestId);
+        if (message?.type === "worker-response") {
+            const request = record.requests.get(message.requestId);
             if (!request) return;
-            clearTimeout(request.timeout);
-            record.reloadRequests.delete(message.requestId);
-            request.resolve(message);
-            return;
-        }
 
-        if (message?.type === "runtime-config-reload-failed") {
-            const request = record.reloadRequests.get(message.requestId);
-            if (!request) return;
             clearTimeout(request.timeout);
-            record.reloadRequests.delete(message.requestId);
-            request.reject(new Error(message.error ?? "Worker reload failed"));
+            record.requests.delete(message.requestId);
+
+            if (message.error) request.reject(new Error(message.error));
+            else request.resolve(message.result);
         }
     }
 
@@ -337,11 +333,11 @@ export class WorkerManager {
                 new Error(`Worker for server ${serverId} exited before it became ready (code ${code})`),
             );
         }
-        for (const request of record.reloadRequests.values()) {
+        for (const request of record.requests.values()) {
             clearTimeout(request.timeout);
             request.reject(new Error(`Worker for server ${serverId} exited`));
         }
-        record.reloadRequests.clear();
+        record.requests.clear();
 
         if (record.expectedExit || this.shuttingDown) return;
 

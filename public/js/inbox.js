@@ -1,154 +1,179 @@
 class Inbox {
-    static async fetchMessages() {
-        let response = await fetch('/inbox/fetch', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                id: UserManager.getID(),
-                token: UserManager.getToken()
-            })
-        })
+    static mentions = [];
+    static unreadDms = 0;
+    static request = 0;
 
-        if(response.status === 200){
-            return await response.json()
-        }
-    }
+    static getContentHTML() {
+        return `
+            <div class="headerIcon inbox">
+                <button type="button" popovertarget="header-inbox" title="Inbox" aria-label="Inbox">
+                    <span id="inbox-indicator" hidden></span>
+                </button>
 
-    static toggleIndicator(toggle) {
-        let indicator = document.querySelector(".headerIcon.inbox #inbox-indicator");
-        if (!indicator) {
-            console.error("No indicator found for inbox icon");
-            return;
-        }
-
-        if (toggle === true) {
-            indicator.style.visibility = "visible";
-        } else {
-            indicator.style.visibility = "hidden";
-        }
-    }
-
-    static getInboxElement() {
-        return document.querySelector(".inbox-container");
-    }
-
-    static async toggleInbox(toggle) {
-        if (toggle === true) return await this.updateInboxMessageEntries();
-        if (toggle === false) return this.getInboxElement().style.display = "none";
-
-        this.getInboxElement().style.display === "flex" ? this.getInboxElement().style.display = "none" : this.getInboxElement().style.display = "flex";
-    }
-
-    static isUnread(messageId){
-        return this.getInboxElement()?.querySelector(`.entry[data-message-id='${messageId}']`) != null
-    }
-
-    static getInboxIdFromMessageId(messageId){
-        return this.getInboxElement().querySelector(`.entry[data-message-id='${messageId}']`)?.getAttribute("data-inbox-id") || null
-    }
-
-    static async markAsRead(inboxId) {
-        if (!inboxId) throw new Error("No inbox id provided");
-
-        try {
-            let response = await fetch(`/inbox/${inboxId}/read`, {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({id: UserManager.getID(), token: UserManager.getToken()})
-            })
-
-            let json = await response.json();
-            if (response.status === 200) {
-                await this.updateInboxMessageEntries();
-            } else {
-                console.error(json);
-            }
-        } catch (error) {
-            console.error(error);
-        }
-    }
-
-    static async getInboxMessageEntryHTML() {
-        let data = await Inbox.fetchMessages();
-
-        let html = "";
-        if (data?.inbox?.length > 0) {
-            updateUIMentions()
-
-            for (let item of data.inbox) {
-                let itemData = item.data;
-                let itemType = item.type;
-
-                if (itemType === "message") {
-                    let htmlContent = await createMessageContentHTML(item, itemData?.messageId);
-                    if (htmlContent) html += htmlContent;
-                }
-            }
-        }
-
-        setTimeout(() => {
-            if (html.trim().length > 0) Inbox.toggleIndicator(true);
-            if (html.trim().length === 0) Inbox.toggleIndicator(false);
-        }, 1)
-
-        async function createMessageContentHTML(item, messageId) {
-            let message = await ChatManager.resolveMessage(messageId);
-            if (!message) {
-                console.error(`Couldnt resolve message for inbox. Message id: ${messageId}`);
-                return null;
-            }
-
-            if (message?.author?.id === UserManager.getID()) return null;
-
-            let title = (await convertMention(sanitizeHtmlForRender(`<@${message?.author?.id}> mentioned you in <#@${message?.channel}>:`), true)).text;
-            if (message?.reply) title = (await convertMention(sanitizeHtmlForRender(`<@${message?.author?.id}> replied to your message in <#@${message?.channel}>:`), true)).text;
-
-            let contentBody = (await (convertMention((message?.message), true))).text;
-            contentBody = await text2Emoji(contentBody, true, true)
-            contentBody = sanitizeHtmlForRender(contentBody)
-
-            return `
-                 <div class="entry" data-inbox-id="${item?.inboxId}" data-message-id="${message.messageId}" data-author-id="${message?.author?.id}">                            
-                    <div class="content">                        
-                        <div class="headline"> 
-                            <img class="avatar" src="${message?.author?.icon ? ChatManager.proxyUrl(message?.author?.icon) : "/img/default_pfp.png"}">
-                                ${title}
-                        </div>
-                        <p>
-                            ${contentBody}
-                        </p>
-                    </div>
-                    <div class="actions">
-                        <button onclick="Inbox.markAsRead('${item?.inboxId}');PageRenderer.remove();">&#10004;</button>
-                    </div>
-                </div>
-            `
-        }
-
-        return html || "<label>No new messages :)</label>";
-    }
-
-    static async updateInboxMessageEntries() {
-        if(!this.getInboxElement()?.querySelector(".inbox-content")) return console.warn("Inbox Element wasnt found")
-        this.getInboxElement().querySelector(".inbox-content").innerHTML = await this.getContentHTML(true);
-    }
-
-    static async getContentHTML(contentOnly = false) {
-        if(contentOnly) return await this.getInboxMessageEntryHTML();
-
-        return ` <div class="inbox-container">
-                     <div class="inbox-header">
+                <div id="header-inbox" class="inbox-container" popover aria-label="Inbox">
+                    <div class="inbox-header">
                         <h2>Inbox</h2>
-                     </div>
-                         
-                       <div class="inbox-content">
-                            ${await this.getInboxMessageEntryHTML()}
-                           
-                       </div>
-            
-               </div>      
+                        <button popovertarget="header-inbox" popovertargetaction="hide" aria-label="Close inbox">&times;</button>
+                    </div>
+
+                    <div class="inbox-content"></div>
+                </div>
+            </div>
         `;
+    }
+
+    static init() {
+        let inbox = document.getElementById("header-inbox");
+
+        inbox.ontoggle = event => {
+            if (event.newState === "open") this.updateInboxMessageEntries();
+        };
+
+        this.updateInboxMessageEntries();
+    }
+
+    static updateInboxMessageEntries() {
+        let inbox = document.getElementById("header-inbox");
+        if (!inbox) return;
+
+        let request = ++this.request;
+        let content = inbox.querySelector(".inbox-content");
+
+        socket.emit("getAllUnread", {
+            id: UserManager.getID(),
+            token: UserManager.getToken(),
+            inbox: true
+        }, response => {
+            if (!inbox.isConnected || request !== this.request) return;
+
+            if (response?.type !== "success") {
+                content.innerHTML = '<div class="inbox-empty">Could not load inbox. <button type="button">Retry</button></div>';
+                content.querySelector("button").onclick = () => this.updateInboxMessageEntries();
+                return;
+            }
+
+            this.mentions = response.mentions;
+            this.unreadDms = response.total;
+
+            updateUIMentions(this.mentions);
+            displayHomeUnread();
+
+            let count = this.unreadDms + this.mentions.length;
+            let indicator = document.getElementById("inbox-indicator");
+
+            indicator.hidden = !count;
+            indicator.textContent = count > 99 ? "99+" : count;
+            indicator.parentElement.setAttribute("aria-label", count ? `Inbox, ${count} unread` : "Inbox");
+
+            if (!count) {
+                content.innerHTML = '<div class="inbox-empty">No new messages :)</div>';
+                return;
+            }
+
+            let entries = [...response.rooms, ...this.mentions];
+            entries.sort((a, b) => b.createdAt - a.createdAt);
+            content.replaceChildren(...entries.map(item => this.createEntry(item)));
+
+            this.markDisplayedMessagesAsRead();
+        });
+    }
+
+    static createEntry(item) {
+        let entry = document.createElement("div");
+        entry.className = "entry";
+        entry.innerHTML = `
+            <button type="button" class="inbox-open">
+                <img class="avatar" alt="">
+                <span class="content">
+                    <span class="headline">
+                        <strong></strong>
+                        <span class="source"></span>
+                        <time></time>
+                    </span>
+                    <span class="preview"></span>
+                </span>
+            </button>
+            <button type="button" class="inbox-read" title="Mark as read" aria-label="Mark as read">&#10004;</button>
+        `;
+
+        let avatar = entry.querySelector(".avatar");
+        let name = entry.querySelector("strong");
+        let source = entry.querySelector(".source");
+        let preview = entry.querySelector(".preview");
+        let time = entry.querySelector("time");
+        let date = new Date(Number(item.createdAt));
+
+        time.title = date.toLocaleString();
+        time.textContent = date.toDateString() === new Date().toDateString()
+            ? date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})
+            : date.toLocaleDateString([], {day: "numeric", month: "short"});
+
+        if (item.roomId) {
+            avatar.src = "/img/mail.png";
+            avatar.classList.add("dm");
+            name.textContent = item.title?.replaceAll(",", ", ") || "Direct message";
+            preview.textContent = Number(item.unread) === 1 ? "1 new message" : `${item.unread} new messages`;
+        }
+        else {
+            avatar.src = ChatManager.proxyUrl(item.author.icon || "/img/default_pfp.png");
+            avatar.dataset.proxied = "1";
+
+            name.textContent = item.author.name;
+            source.textContent = `${item.reply ? "replied" : "mentioned you"} in #${item.channelName}`;
+
+            let text = unescapeHtmlEntities(stripHTML(item.message));
+            preview.textContent = text.replaceAll(`<@${UserManager.getID()}>`, "@you") || "Attachment";
+        }
+
+        let open = entry.querySelector(".inbox-open");
+        open.title = item.roomId ? "Open conversation" : `Reply in #${item.channelName}`;
+
+        open.onclick = async () => {
+            document.getElementById("header-inbox").hidePopover();
+
+            if (item.roomId) {
+                ChatManager.openPagePopup("homeScreen", `/home/?dm=${encodeURIComponent(item.roomId)}`);
+                return;
+            }
+
+            let {group, category, channel, messageId} = item;
+            await setUrl("?" + new URLSearchParams({group, category, channel}));
+
+            this.markAsRead({messageIds: [messageId]});
+            replyToMessage(messageId);
+            if (getMessageElementFromId(messageId)) navigateToMessage(messageId);
+        };
+
+        entry.querySelector(".inbox-read").onclick = () => {
+            if (item.roomId) this.markAsRead({roomId: item.roomId});
+            else this.markAsRead({messageIds: [item.messageId]});
+        };
+
+        return entry;
+    }
+
+    static markDisplayedMessagesAsRead() {
+        let messageIds = this.mentions
+            .filter(item => item.channel === UserManager.getChannel() && getMessageElementFromId(item.messageId))
+            .map(item => item.messageId);
+
+        if (messageIds.length) this.markAsRead({messageIds});
+    }
+
+    static markAsRead(data) {
+        let event = data.roomId ? "markDmAsRead" : "markMentionsAsRead";
+
+        socket.emit(event, {
+            id: UserManager.getID(),
+            token: UserManager.getToken(),
+            ...data
+        }, response => {
+            if (!response || response.error) {
+                showSystemMessage({title: "Could not mark as read", type: "error", duration: 3000});
+                return;
+            }
+
+            this.updateInboxMessageEntries();
+        });
     }
 }

@@ -1,32 +1,34 @@
+function memberAvatar(member) {
+    return createElement("span", {
+        className: "avatar",
+        text: initials(member.name),
+    });
+}
+
+function memberName(member) {
+    return createElement(
+        "span",
+        {className: "member-primary"},
+        createElement("strong", {text: member.name || "Unnamed member"}),
+        createElement("small", {text: `ID ${member.id}`}),
+    );
+}
+
 function renderMembers() {
     const toolbar = createElement(
         "div",
         {className: "list-toolbar"},
-        createElement(
-            "div",
-            {className: "toolbar-copy"},
-            createElement("h2", {text: "Members"}),
-            createElement("p", {
-                text: `${plural(state.members.length, "server member")} available on this server.`,
-            }),
-        ),
-        createElement(
-            "div",
-            {className: "toolbar-controls"},
-            createElement("input", {
-                className: "inline-search",
-                attrs: {
-                    id: "memberSearch",
-                    type: "search",
-                    placeholder: "Search members...",
-                    value: state.memberFilter,
-                },
-            }),
-            button("Refresh", {
-                variant: "secondary",
-                size: "small",
-            }, () => refreshAll()),
-        ),
+        createElement("h2", {text: `Members (${state.members.length})`}),
+        createElement("input", {
+            className: "inline-search",
+            attrs: {
+                id: "memberSearch",
+                type: "search",
+                "aria-label": "Search members",
+                placeholder: "Search members...",
+                value: state.memberFilter,
+            },
+        }),
     );
     const list = createElement("div", {
         className: "member-list data-table-body",
@@ -80,8 +82,8 @@ function renderMemberRows(list) {
         list.append(createElement(
             "div",
             {className: "empty-state"},
-            createElement("h2", {text: "No matching members"}),
-            createElement("p", {text: "Try a different name, login name or member id."}),
+            createElement("h2", {text: query ? "No matching members" : "No members yet"}),
+            query && createElement("p", {text: "Try a different name, login name or member ID."}),
         ));
         return;
     }
@@ -92,7 +94,7 @@ function renderMemberRows(list) {
         if (member.isOnline) statusParts.push("Online");
         if (!member.onboarding) statusParts.push("Onboarding");
         if (member.isBanned) statusParts.push("Banned");
-        if (member.isMuted) statusParts.push("Muted");
+        if (member.isMuted) statusParts.push("Timed out");
 
         list.append(createElement(
             "button",
@@ -101,13 +103,8 @@ function renderMemberRows(list) {
                 attrs: {type: "button"},
                 on: {click: () => openMemberDialog(member.id)},
             },
-            createElement("span", {className: "avatar", text: initials(member.name)}),
-            createElement(
-                "span",
-                {className: "member-primary"},
-                createElement("strong", {text: member.name || "Unnamed member"}),
-                createElement("small", {text: `ID ${member.id}`}),
-            ),
+            memberAvatar(member),
+            memberName(member),
             createElement(
                 "span",
                 {className: "member-login"},
@@ -121,8 +118,8 @@ function renderMemberRows(list) {
                     : [createElement("span", {className: "role-pill", text: "No roles"})]),
             ),
             createElement("span", {
-                className: "row-end",
-                text: statusParts.length > 0 ? statusParts.join(", ") : "Ready",
+                className: member.isOnline && statusParts.length === 1 ? "row-end online" : "row-end",
+                text: statusParts.length > 0 ? statusParts.join(", ") : "Offline",
             }),
         ));
     }
@@ -144,7 +141,11 @@ function rolePill(role) {
 async function openMemberDialog(memberId) {
     beginBusy();
     try {
-        const member = await state.api.getMember(state.server.id, memberId);
+        const serverId = state.server.id;
+        const member = await state.api.getMember(serverId, memberId);
+
+        if (state.server?.id !== serverId) return;
+
         const form = buildMemberForm(member);
         openDialog(member.name || "Member", form, {
             eyebrow: `Member ${member.id}`,
@@ -155,6 +156,111 @@ async function openMemberDialog(memberId) {
     } finally {
         endBusy();
     }
+}
+
+function memberModeration(member) {
+    const server = state.server;
+    const section = createElement("fieldset", {className: "member-moderation"});
+    const error = createElement("p", {attrs: {role: "alert"}});
+    const reason = textInput("reason", "", {placeholder: "Reason (optional)"});
+    reason.maxLength = 500;
+    reason.setAttribute("aria-label", "Moderation reason");
+
+    const duration = createElement("select", {attrs: {"aria-label": "Timeout duration"}});
+
+    const durations = {
+        1: "1 minute",
+        5: "5 minutes",
+        10: "10 minutes",
+        30: "30 minutes",
+        60: "1 hour",
+        1440: "1 day",
+        10080: "7 days",
+    };
+
+    for (const [minutes, label] of Object.entries(durations)) {
+        duration.append(createElement("option", {text: label, attrs: {value: minutes}}));
+    }
+
+    duration.value = "10";
+    reason.addEventListener("keydown", event => {
+        if (event.key === "Enter") event.preventDefault();
+    });
+
+    async function run(action, remove = false) {
+        const name = member.name || member.id;
+
+        if (action === "ban" && !remove && !confirm(`Ban ${name} from ${server.name} until unbanned?`)) return;
+        if (action === "kick" && !confirm(`Disconnect ${name} from ${server.name}? They can reconnect.`)) return;
+
+        section.disabled = true;
+        error.textContent = "";
+        beginBusy();
+
+        try {
+            const result = await state.api.moderateMember(server.id, member.id, action, {
+                remove,
+                reason: reason.value.trim(),
+                minutes: action === "timeout" ? Number(duration.value) : undefined,
+            });
+
+            closeDialog();
+
+            if (result.worker?.error) {
+                toast("Saved, but the server did not confirm the update.", "warning");
+            } else if (action === "kick") {
+                toast(`${name} was kicked.`, "success");
+            } else if (action === "ban") {
+                toast(remove ? "Ban removed." : `${name} was banned.`, "success");
+            } else {
+                toast(remove ? "Timeout ended." : `${name} was timed out.`, "success");
+            }
+
+            await refreshAll({silent: true});
+        } catch (err) {
+            if (err.status === 401) {
+                closeDialog();
+                handleApiError(err);
+            } else {
+                error.textContent = err.message;
+            }
+        } finally {
+            section.disabled = false;
+            endBusy();
+        }
+    }
+
+    const actions = createElement("div", {className: "moderation-actions"});
+
+    if (member.isMuted) {
+        const until = member.timeoutUntil > 0 ? new Date(member.timeoutUntil).toLocaleString() : null;
+
+        actions.append(
+            createElement("span", {text: until ? `Timed out until ${until}` : "Muted"}),
+            button("End timeout", {}, () => run("timeout", true)),
+        );
+    } else if (!member.isBanned) {
+        actions.append(
+            duration,
+            button("Timeout", {}, () => run("timeout")),
+        );
+    }
+
+    if (member.isBanned) {
+        actions.append(button("Unban", {}, () => run("ban", true)));
+    } else {
+        actions.append(
+            button("Kick", {}, () => run("kick")),
+            button("Ban", {variant: "danger"}, () => run("ban")),
+        );
+    }
+
+    section.append(createElement("legend", {text: `Moderation · ${server.name}`}));
+
+    if (!member.isBanned) section.append(reason);
+    section.append(actions, error);
+
+    return section;
 }
 
 function buildMemberForm(member) {
@@ -254,6 +360,7 @@ function buildMemberForm(member) {
             "Login name": member.loginName ? `@${member.loginName}` : "-",
             "Account scope": "Global",
         }),
+        memberModeration(member),
         createElement("div", {className: "toggle-grid"},
             createElement("div", {className: "toggle-card"},
                 checkbox("onboarding", "Onboarding completed", member.onboarding),

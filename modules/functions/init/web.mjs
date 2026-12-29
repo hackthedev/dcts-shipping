@@ -8,8 +8,9 @@ import ExpressStarter from "@hackthedev/express-starter";
 import Logger from "@hackthedev/terminal-logger";
 import FrontendLibs from "@hackthedev/frontend-libs";
 import fs from "fs";
+import {fileTypeFromFile} from "file-type";
 import {workerData} from "node:worker_threads";
-import {getActiveServer, getActiveServerId} from "../servers.mjs";
+import {getActiveServer, getActiveServerId, getServerUploadDirectory} from "../servers.mjs";
 import {createManagementProxyHandler} from "./managementAccess.mjs";
 
 export let starter = null;
@@ -29,6 +30,31 @@ export function skipCaddy(){
 export async function initWebserver(onStarted = null){
     starter = new ExpressStarter()
     starter.registerErrorHandlers(); // avoid crashing and enable error logging
+
+    // important for api and everything
+    starter.app.use((req, res, next) => {
+        const managementRequest = req.path.startsWith("/management/api");
+
+        res.set("Cache-Control", "no-store");
+
+        if (managementRequest) {
+            return next();
+        }
+
+        res.header("Access-Control-Allow-Origin", "*");
+        res.header("Vary", "Origin");
+        res.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+        res.header("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] || "Content-Type, Authorization, X-Requested-With");
+        res.header("Access-Control-Max-Age", "86400");
+
+        if (req.method === "OPTIONS") {
+            return res.sendStatus(204);
+        }
+
+        next();
+    });
+
+    starter.app.get("/upload/:filename", serveMedia);
 
     starter.registerTemplateMiddleware({
         publicWebDir: path.join(process.cwd(), "public"),
@@ -62,29 +88,6 @@ export async function initWebserver(onStarted = null){
         }
     }); // cool template engine
 
-    // important for api and everything
-    starter.app.use((req, res, next) => {
-        const managementRequest = req.path.startsWith("/management/api");
-
-        res.set("Cache-Control", "no-store");
-
-        if (managementRequest) {
-            return next();
-        }
-
-        res.header("Access-Control-Allow-Origin", "*");
-        res.header("Vary", "Origin");
-        res.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-        res.header("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] || "Content-Type, Authorization, X-Requested-With");
-        res.header("Access-Control-Max-Age", "86400");
-
-        if (req.method === "OPTIONS") {
-            return res.sendStatus(204);
-        }
-
-        next();
-    });
-
     app = starter.app;
     express = starter.express;
     server = starter.server;
@@ -103,6 +106,30 @@ export async function initWebserver(onStarted = null){
     );
 
     starter.startHttpServer(getWebPort())
+}
+
+async function serveMedia(req, res, next) {
+    if (req.headers["sec-fetch-dest"] === "image") return next();
+
+    let filename = req.params.filename;
+    if (!/^[a-f0-9]{64}(\.[a-z0-9]+)?$/i.test(filename)) return next();
+
+    const directory = getServerUploadDirectory();
+
+    if (!filename.includes(".")) {
+        const files = await fs.promises.readdir(directory);
+        filename = files.find(file => file.startsWith(filename + "."));
+
+        if (!filename) return next();
+    }
+
+    const file = path.join(directory, filename);
+    const type = await fileTypeFromFile(file).catch(() => null);
+    if (!type?.mime.startsWith("video/") && !type?.mime.startsWith("audio/")) return next();
+
+    res.setHeader("Content-Type", type.mime);
+    res.setHeader("Content-Disposition", "inline");
+    res.sendFile(file);
 }
 
 export async function installWebLibs(){

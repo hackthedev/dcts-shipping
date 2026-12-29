@@ -86,16 +86,11 @@ async function updateMarkdownLinks(delay) {
 
             let wrapper = document.createElement("div")
             wrapper.innerHTML = sanitizeHtmlForRender(marked.message)
+            wrapper.querySelectorAll("video.video-embed, audio.audio-embed").forEach(initMediaPlayer)
+
             let node = wrapper.firstElementChild || wrapper
             el.replaceWith(node)
             node.setAttribute("data-markdown-done", "true")
-
-            if (node.matches && node.matches(".video-embed")) {
-                initVideoEmbed(node)
-            }
-            if (node.querySelectorAll) {
-                node.querySelectorAll(".video-embed").forEach(initVideoEmbed)
-            }
 
             markdownChanged = true
         } catch (err) {
@@ -147,7 +142,7 @@ function isURL(text) {
     }
 }
 
-async function markdown(msg, msgid) {
+async function markdown(msg, msgid, edited = false) {
     if (!msg || !msgid) return { isMarkdown: false, message: msg };
 
     let urls = getUrlFromText(msg);
@@ -158,8 +153,7 @@ async function markdown(msg, msgid) {
     for (const url of urls) {
         if (!isURL(url)) continue;
 
-        let existing = isAlreadyLink(msg, url, msgid);
-        if (existing) continue;
+        if (!edited && isAlreadyLink(msg, url, msgid)) continue;
 
         let proxy = ChatManager.proxyUrl(url);
         let target = new URL(url);
@@ -188,20 +182,11 @@ async function markdown(msg, msgid) {
             continue;
         }
 
-        if (media === "audio") {
-            msg = msg.replace(url, createAudioPlayerHTML(proxy, url));
-            changed = true;
-            continue;
-        }
-
-        if (media === "video") {
-            msg = msg.replace(
-                url,
-                `<video class="video-embed" preload="auto"
-                        src="${proxy}"
-                        data-original-url="${url}"
-                        data-media-type="video"></video>`
-            );
+        if (media === "audio" || media === "video") {
+            msg = msg.replace(url, () => `<${media} class="${media}-embed" controls
+                        src="${encodePlainText(proxy)}"
+                        data-original-url="${encodePlainText(url)}"
+                        data-media-type="${media}"></${media}>`);
             changed = true;
             continue;
         }
@@ -307,184 +292,6 @@ async function checkMediaTypeAsync(url) {
 
     });
 }
-
-function getSavedVideoVolume() {
-    const value = parseFloat(localStorage.getItem("dcts-video-volume"));
-    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
-}
-
-function saveVideoVolume(value) {
-    localStorage.setItem("dcts-video-volume", String(value));
-}
-
-function formatVideoTime(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
-
-    const total = Math.floor(seconds);
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-
-    if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-    return `${minutes}:${String(secs).padStart(2, "0")}`;
-}
-
-function initVideoEmbed(video) {
-    if (!video || video.dataset.videoEmbedInit === "true") return;
-    video.dataset.videoEmbedInit = "true";
-
-    const wrap = document.createElement("div");
-    wrap.className = "video-embed-wrap";
-    video.parentNode.insertBefore(wrap, video);
-    wrap.appendChild(video);
-
-    video.removeAttribute("controls");
-    video.setAttribute("playsinline", "");
-
-    const bar = document.createElement("div");
-    bar.className = "video-embed-controls";
-
-    const playButton = document.createElement("button");
-    playButton.type = "button";
-    playButton.className = "play-pause";
-    playButton.textContent = "Play";
-
-    const timeDisplay = document.createElement("span");
-    timeDisplay.className = "time-display";
-
-    const seekBar = document.createElement("input");
-    seekBar.type = "range";
-    seekBar.className = "seek-bar";
-    seekBar.min = "0";
-    seekBar.max = "1000";
-    seekBar.step = "1";
-    seekBar.value = "0";
-
-    const muteButton = document.createElement("button");
-    muteButton.type = "button";
-    muteButton.className = "mute";
-    muteButton.textContent = "Mute";
-
-    const volumeBar = document.createElement("input");
-    volumeBar.type = "range";
-    volumeBar.className = "volume-bar";
-    volumeBar.min = "0";
-    volumeBar.max = "100";
-    volumeBar.step = "1";
-
-    const fullscreenButton = document.createElement("button");
-    fullscreenButton.type = "button";
-    fullscreenButton.className = "fullscreen";
-    fullscreenButton.textContent = "Fullscreen";
-
-    bar.append(playButton, timeDisplay, seekBar, muteButton, volumeBar, fullscreenButton);
-    wrap.appendChild(bar);
-
-    let scrubbing = false;
-    let resumeAfterScrub = false;
-
-    const savedVolume = getSavedVideoVolume();
-    if (savedVolume !== null) video.volume = savedVolume;
-    volumeBar.value = String(Math.round(video.volume * 100));
-    muteButton.textContent = video.muted ? "Unmute" : "Mute";
-
-    function updateTimeDisplay() {
-        timeDisplay.textContent = `${formatVideoTime(video.currentTime)} / ${formatVideoTime(video.duration)}`;
-    }
-
-    function updateSeekBar() {
-        if (scrubbing) return;
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-            seekBar.value = String(Math.round((video.currentTime / video.duration) * 1000));
-        }
-        updateTimeDisplay();
-    }
-
-    function updatePlayState() {
-        playButton.textContent = video.paused ? "Play" : "Pause";
-        wrap.classList.toggle("playing", !video.paused);
-    }
-
-    function togglePlayback() {
-        if (video.paused) {
-            video.play().catch(() => {});
-        } else {
-            video.pause();
-        }
-    }
-
-    video.addEventListener("timeupdate", updateSeekBar);
-    video.addEventListener("loadedmetadata", updateSeekBar);
-    video.addEventListener("durationchange", updateSeekBar);
-    video.addEventListener("play", updatePlayState);
-    video.addEventListener("pause", updatePlayState);
-    video.addEventListener("volumechange", () => {
-        volumeBar.value = String(Math.round(video.volume * 100));
-        muteButton.textContent = video.muted ? "Unmute" : "Mute";
-        saveVideoVolume(video.volume);
-    });
-
-    bar.addEventListener("click", (event) => event.stopPropagation());
-    wrap.addEventListener("click", () => togglePlayback());
-    playButton.addEventListener("click", () => togglePlayback());
-
-    seekBar.addEventListener("pointerdown", () => {
-        scrubbing = true;
-        resumeAfterScrub = !video.paused;
-        if (resumeAfterScrub) video.pause();
-    });
-
-    seekBar.addEventListener("input", () => {
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-            video.currentTime = (Number(seekBar.value) / 1000) * video.duration;
-        }
-        updateTimeDisplay();
-    });
-
-    seekBar.addEventListener("change", () => {
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-            video.currentTime = (Number(seekBar.value) / 1000) * video.duration;
-        }
-        scrubbing = false;
-        if (resumeAfterScrub) video.play().catch(() => {});
-        resumeAfterScrub = false;
-    });
-
-    volumeBar.addEventListener("input", () => {
-        video.muted = false;
-        video.volume = Number(volumeBar.value) / 100;
-    });
-
-    muteButton.addEventListener("click", () => {
-        video.muted = !video.muted;
-    });
-
-    fullscreenButton.addEventListener("click", () => {
-        if (!document.fullscreenElement) {
-            wrap.requestFullscreen?.();
-        } else {
-            document.exitFullscreen?.();
-        }
-    });
-
-    updatePlayState();
-    updateTimeDisplay();
-}
-
-document.addEventListener("play", (event) => {
-    const video = event.target;
-    if (!(video instanceof HTMLVideoElement)) return;
-    if (!video.classList.contains("video-embed")) return;
-
-    const savedVolume = getSavedVideoVolume();
-    if (savedVolume !== null) video.volume = savedVolume;
-
-    document.querySelectorAll(".video-embed").forEach((player) => {
-        if (player !== video && !player.paused) {
-            player.pause();
-        }
-    });
-}, true);
 
 function createYouTubeEmbed(url, messageId) {
     let u = new URL(url.trim());

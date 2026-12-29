@@ -98,6 +98,22 @@ describe("File upload", () => {
         expect(Buffer.from(await download.arrayBuffer()).equals(content)).toBe(true);
     });
 
+    test("media players can request part of an upload", async () => {
+        const content = Buffer.concat([
+            Buffer.from("RIFF"), Buffer.from([36, 0, 0, 0]), Buffer.from("WAVE"),
+            Buffer.from(randomHex(32))
+        ]);
+        const hash = remember(content);
+        fs.writeFileSync(`${UPLOAD_DIR}/${hash}.wav`, content);
+
+        const res = await request(`/upload/${hash}.wav`, {headers: {Range: "bytes=12-19"}});
+
+        expect(res.status).toBe(206);
+        expect(res.headers.get("accept-ranges")).toBe("bytes");
+        expect(res.headers.get("content-range")).toBe(`bytes 12-19/${content.length}`);
+        expect(Buffer.from(await res.arrayBuffer())).toEqual(content.subarray(12, 20));
+    });
+
     test("uploading the same content again reuses the stored file", async () => {
         const content = pngBytes();
         const hash = remember(content);

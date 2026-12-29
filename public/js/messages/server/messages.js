@@ -348,6 +348,7 @@ document.addEventListener("DOMContentLoaded", function () {
         [
             ".image-embed-container img",
             ".video-embed",
+            ".audio-player",
             ".emoji-entry img",
             ".gif-entry",
             ".message-container .contentRows img",
@@ -452,7 +453,7 @@ async function updateEditedMessage(message){
         message = await transformDmMessage(message, "dm")
     }
 
-    let markdownResult = await markdown(message.message, message.messageId);
+    let markdownResult = await markdown(message.message, message.messageId, true);
     if (!markdownResult.isMarkdown) message.message = message.message.replaceAll("\n", "<br>")
     if (markdownResult.isMarkdown) message.message = markdownResult.message;
 
@@ -463,14 +464,11 @@ async function updateEditedMessage(message){
     }
 
     let convertedMentions = await convertMention(message);
-
-
-    let lastMsg = getLastMessage(getContentMainContainer())
-    editElement.innerHTML = convertedMentions.text
     editElement.innerHTML = sanitizeHtmlForRender(convertedMentions.text)
+        + getMessageEditedHTML(message)
+        + createMsgActions(message.messageId);
 
-    editElement.innerHTML += getMessageEditedHTML(message);
-    editElement.innerHTML += createMsgActions(message.messageId);
+    editElement.querySelectorAll("video.video-embed, audio.audio-embed").forEach(initMediaPlayer)
 
     if (ChatTools.Scroll.isScrolledToBottom(getContentMainContainer())) ChatTools.Scroll.scrollDown(getContentMainContainer())
 }

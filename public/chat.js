@@ -120,7 +120,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     });
 
     registerMessageCreateEvent();
-    initAudioPlayerEvents();
 
     customPrompts = new Prompt();
     tooltipSystem = new TooltipSystem();

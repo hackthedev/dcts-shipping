@@ -11,7 +11,7 @@ mock.module("../../../modules/functions/ban-system/helpers.mjs", () => ({
 // which is hella cool
 mock.module("../../../modules/functions/mysql/mysql.mjs", () => ({
     queryDatabase: mock(async (query, args) => {
-        const q = query.toLowerCase();
+        const q = query.toLowerCase().replace(/\s+/g, " ");
 
         if (q.includes("information_schema.tables")) return [{ TABLE_NAME: args?.[0] }];
 
@@ -23,6 +23,13 @@ mock.module("../../../modules/functions/mysql/mysql.mjs", () => ({
         // some selects so we get data
         if (q.includes("select dm_rooms.*")) return [{ roomId: "123456789012", title: "Test Room", createdAt: 123456 }];
         if (q.includes("select roomid, memberid from dm_room_participants")) return [{ roomId: "123456789012", memberid: "123456789012" }];
+
+        if (q.includes("select memberid from dm_room_participants")) {
+            return [
+                { memberId: "123456789012" },
+                { memberId: "123456789013" }
+            ];
+        }
 
         // fail for new member but work for issuer
         if (q.includes("select id from dm_room_participants")) {

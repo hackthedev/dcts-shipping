@@ -10,32 +10,6 @@ import mysql from "mysql2/promise";
 export let db = null;
 const DATABASE_CONNECT_TIMEOUT = 10_000;
 
-class DctsSql extends dSyncSql {
-    async _ensureDatabase() {
-        const {host, port, user, password, database} = this.pool_config;
-        const connection = await mysql.createConnection({
-            host,
-            port,
-            user,
-            password,
-            connectTimeout: 5_000,
-        });
-
-        try {
-            await connection.execute(
-                `CREATE DATABASE IF NOT EXISTS ${database} CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`,
-            );
-            Logger.debug(`database "${database}" ready`);
-        } catch (error) {
-            Logger.error(`could not prepare database "${database}"`);
-            Logger.error(error);
-            throw error;
-        } finally {
-            await connection.end();
-        }
-    }
-}
-
 async function waitForDatabaseServer(config, timeout = DATABASE_CONNECT_TIMEOUT) {
     const startedAt = Date.now();
     let lastError = null;
@@ -104,14 +78,6 @@ const SERVER_SCOPED_INDEX_MIGRATIONS = [
         add: [
             "UNIQUE KEY unique_server_dm_room (serverId, roomId)",
             "KEY idx_dm_rooms_server (serverId)",
-        ],
-    },
-    {
-        table: "dm_reads",
-        drop: ["unique_member_target"],
-        add: [
-            "UNIQUE KEY unique_server_member_target (serverId, memberId, targetId)",
-            "KEY idx_dm_reads_server_member (serverId, memberId)",
         ],
     },
     {
@@ -330,7 +296,7 @@ export async function setupDbConnection() {
     // init database connection
     await waitForDatabaseServer(serverconfig.serverinfo.sql);
 
-    db = new DctsSql({
+    db = new dSyncSql({
         host: serverconfig.serverinfo.sql.host,
         port: serverconfig.serverinfo.sql.port,
         user: serverconfig.serverinfo.sql.username,
@@ -364,20 +330,6 @@ export async function setupDbConnection() {
                 {name: "UNIQUE KEY", type: "unique_server_dm_room (serverId, roomId)"},
                 {name: "KEY", type: "idx_dm_rooms_server (serverId)"},
             ],
-        },
-        {
-            name: "dm_reads",
-            columns: [
-                {name: "id", type: "int(20) NOT NULL PRIMARY KEY AUTO_INCREMENT"},
-                {name: "serverId", type: "varchar(100) NOT NULL DEFAULT '0'"},
-                {name: "memberId", type: "varchar(204) NOT NULL"},
-                {name: "targetId", type: "varchar(100) NOT NULL"}, // roomId oder channelId
-                {name: "lastReadAt", type: "bigint NOT NULL DEFAULT 0"},
-            ],
-            keys: [
-                {name: "UNIQUE KEY", type: "unique_server_member_target (serverId, memberId, targetId)"},
-                {name: "KEY", type: "idx_dm_reads_server_member (serverId, memberId)"},
-            ]
         },
         {
             name: "dm_room_participants",
@@ -542,6 +494,7 @@ export async function setupDbConnection() {
                 {name: "password", type: "text DEFAULT NULL"},
                 {name: "publicKey", type: "text DEFAULT ''"},
                 {name: "type", type: "varchar(500) DEFAULT NULL"},
+                {name: "homeServer", type: "varchar(255) DEFAULT NULL"},
                 {name: "isVerifiedKey", type: "BOOLEAN DEFAULT FALSE"},
                 {name: "pow", type: "text DEFAULT ''"},
             ]

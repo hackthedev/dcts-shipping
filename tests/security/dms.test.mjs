@@ -13,6 +13,7 @@ function dm(member, text, extra = {}, author = member) {
 }
 
 async function cleanup() {
+    await queryDatabase(`DELETE FROM inbox WHERE type = 'dm' AND targetId IN (?, ?) AND JSON_VALUE(data, '$.roomId') = ?`, [ADMIN.id, USER.id, ROOM]);
     await queryDatabase(`DELETE FROM dms WHERE roomId = ?`, [ROOM]);
     await queryDatabase(`DELETE FROM dm_room_participants WHERE roomId = ?`, [ROOM]);
     await queryDatabase(`DELETE FROM dm_rooms WHERE roomId = ?`, [ROOM]);

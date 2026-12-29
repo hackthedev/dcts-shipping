@@ -54,6 +54,7 @@ import {hasPermission} from "./modules/functions/chat/main.mjs";
 import {powVerifiedUsers,} from "./modules/sockets/pow.mjs";
 
 import {loadMembersFromDB} from "./modules/functions/mysql/helper.mjs";
+import DCTS from "./sdk/v1/backend/dcts_sdk.mjs";
 import JSONTools from "@hackthedev/json-tools";
 import {getCache, setCache} from "./modules/functions/ip-cache.mjs";
 import {emitErrorToTestingClient} from "./modules/sockets/onErrorTesting.mjs";
@@ -463,42 +464,40 @@ export async function initDCTSServer() {
             dSyncSign: signer,
             dSyncSql: db,
             dSyncAuth: auther,
+            beforeMessage: DCTS.Inbox.beforeMessage,
+
             isValidated: async (req, res) => {
-                const {inboxId, timestamp, customId} = req?.params;
                 const {id, token, sessionId, publicKey} = req.body;
 
-                // if public key is banned
-                if (publicKey) {
-                    let publicKeyCheckResult = await checkAndUnbanPublicKey(publicKey);
-                    if (publicKeyCheckResult?.result === true) return false;
-                }
+                if (!sessionId) return await validateMemberId(id, null, token);
+                if (!publicKey) return false;
 
-                if (serverconfig.servermembers[id]?.token === token && !sessionId) return true;
+                let session = dSyncAuth.verifySession(auther.authSessions, sessionId, publicKey);
+                if (!session?.valid) return false;
 
-                if (sessionId) {
-                    let sessionResult = dSyncAuth.verifySession(auther.authSessions, sessionId, publicKey);
-                    return sessionResult?.valid ?? false;
-                }
-
-                return false;
+                let ban = await checkAndUnbanPublicKey(publicKey);
+                return !ban?.result;
             },
             getIdentifier: async (req, res) => {
-                const {inboxId, timestamp, customId} = req?.params;
-                let {id, token, sessionId, publicKey} = req.body;
+                let {id, sessionId, publicKey} = req.body;
 
-                if (!id && !token && publicKey) {
-                    let member = await getMemberAccountById(publicKey);
-                    if (member) {
-                        id = member.id;
-                        token = member.token;
-                    }
-                }
+                if (!sessionId) return id;
 
-                return id ?? null;
+                let member = await getMemberAccountById(publicKey);
+
+                if (member?.publicKey !== publicKey || !member?.isVerifiedKey) return null;
+                return member.id;
             },
             beforeReturn: async (req, res, inbox) => {
                 if (Array.isArray(inbox) && inbox.length > 0) {
-                    for (let item of inbox) {
+                    for (let i = inbox.length - 1; i >= 0; i--) {
+                        let item = inbox[i];
+
+                        if (item.type === "dm" && item.data?.serverId !== getActiveServerId()) {
+                            inbox.splice(i, 1);
+                            continue;
+                        }
+
                         let itemType = item?.type;
 
                         // chat mentions
@@ -511,9 +510,16 @@ export async function initDCTSServer() {
                     }
                 }
             }
-        })
+        });
 
         await inbox.init();
+
+        app.post("/messenger/deliver", express.json({limit: "128kb"}), async (req, res) => {
+            if(!inbox.checkUserRateLimit(req.ip)) return res.sendStatus(429);
+            if(!await inbox.receiveMessage(req.body)) return res.sendStatus(403);
+
+            res.json({error: null});
+        });
     } catch (e) {
         Logger.error("Error while trying to connect to database!")
         Logger.error(e)

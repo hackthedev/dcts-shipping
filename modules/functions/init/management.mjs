@@ -215,7 +215,6 @@ const SERVER_DELETE_TABLES = [
     "message_reactions",
     "message_logs",
     "messages",
-    "dm_reads",
     "dm_room_participants",
     "dms",
     "dm_rooms",
@@ -837,6 +836,11 @@ async function handleServerAction(ctx, req, res, serverId, action) {
 }
 
 async function deleteServerData(serverId) {
+    await queryDatabase(
+        "DELETE FROM inbox WHERE type = 'dm' AND JSON_VALUE(data, '$.serverId') = ?",
+        [serverId]
+    );
+
     for (const table of SERVER_DELETE_TABLES) {
         await queryDatabase(`DELETE FROM ${table} WHERE serverId = ?`, [serverId]);
     }
@@ -1468,7 +1472,7 @@ async function deleteMember(memberId) {
 
     await queryDatabase("DELETE FROM role_members WHERE memberId = ?", [memberId]);
     await queryDatabase("DELETE FROM dm_room_participants WHERE memberId = ?", [memberId]);
-    await queryDatabase("DELETE FROM dm_reads WHERE memberId = ?", [memberId]);
+    await queryDatabase("DELETE FROM inbox WHERE type = 'dm' AND targetId = ?", [memberId]);
     await queryDatabase("DELETE FROM bans WHERE memberId = ?", [memberId]);
     await queryDatabase("DELETE FROM mutes WHERE identifier = ?", [memberId]);
     await queryDatabase("DELETE FROM members WHERE id = ?", [memberId]);
@@ -1524,7 +1528,7 @@ async function handleMemberPublicKey(ctx, req, res, serverId, memberId) {
 
     await queryDatabase(
         `UPDATE members
-         SET publicKey = NULL, isVerifiedKey = 0
+         SET publicKey = NULL, homeServer = NULL, isVerifiedKey = 0
          WHERE id = ?`,
         [memberId],
     );

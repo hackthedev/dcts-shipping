@@ -1076,6 +1076,7 @@ export async function getCastingMemberObject(member) {
         "password",
         "token",
         "loginName",
+        "homeServer",
         "pow",
         "rowId"
     ]; // Keys to always delete

@@ -74,12 +74,11 @@ export async function removeDmData(memberIds) {
 
     for (const { roomId } of rooms) {
         await queryDatabase(`DELETE FROM dms WHERE roomId = ?`, [roomId]);
-        await queryDatabase(`DELETE FROM dm_reads WHERE targetId = ?`, [roomId]);
         await queryDatabase(`DELETE FROM dm_room_participants WHERE roomId = ?`, [roomId]);
         await queryDatabase(`DELETE FROM dm_rooms WHERE roomId = ?`, [roomId]);
     }
 
-    await queryDatabase(`DELETE FROM dm_reads WHERE memberId IN (${placeholders})`, memberIds);
+    await queryDatabase(`DELETE FROM inbox WHERE type = 'dm' AND targetId IN (${placeholders})`, memberIds);
 }
 
 export async function sendDm(socket, member, roomId, text) {

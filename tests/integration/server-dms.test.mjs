@@ -34,11 +34,10 @@ async function cleanup() {
         await queryDatabase(`DELETE FROM dms WHERE roomId IN (${placeholders(roomIds)})`, roomIds);
         await queryDatabase(`DELETE FROM dm_room_participants WHERE roomId IN (${placeholders(roomIds)})`, roomIds);
         await queryDatabase(`DELETE FROM dm_rooms WHERE roomId IN (${placeholders(roomIds)})`, roomIds);
-        await queryDatabase(`DELETE FROM dm_reads WHERE targetId IN (${placeholders(roomIds)})`, roomIds);
     }
 
     await queryDatabase(`DELETE FROM dms WHERE authorId IN (${placeholders(IDS)})`, IDS);
-    await queryDatabase(`DELETE FROM dm_reads WHERE memberId IN (${placeholders(IDS)})`, IDS);
+    await queryDatabase(`DELETE FROM inbox WHERE type = 'dm' AND targetId IN (${placeholders(IDS)})`, IDS);
 }
 
 async function participants(roomId) {
@@ -310,19 +309,18 @@ describe("Unread counters", () => {
         expect(badRoom.error).toBe("invalid roomId");
         expect(wrongToken.error).toBe("unauthorized");
 
-        const rows = await queryDatabase(`SELECT id FROM dm_reads WHERE memberId = ?`, [USER.id]);
+        const rows = await queryDatabase(`SELECT id FROM inbox WHERE type = 'dm' AND targetId = ? AND isRead IS NOT NULL`, [USER.id]);
         expect(rows.length).toBe(0);
     });
 
-    test("marking a message as read stores its timestamp", async () => {
+    test("marking a message as read updates its inbox entry", async () => {
         const res = await emit(userSocket, "markDmAsRead", auth(USER, { messageId: firstMessageId }), 4000);
         expect(res).toEqual({ error: null });
 
-        const message = await queryDatabase(`SELECT createdAt FROM dms WHERE messageId = ?`, [firstMessageId]);
-        const reads = await queryDatabase(`SELECT targetId, lastReadAt FROM dm_reads WHERE memberId = ?`, [USER.id]);
+        const reads = await queryDatabase(`SELECT data, isRead FROM inbox WHERE type = 'dm' AND targetId = ?`, [USER.id]);
         expect(reads.length).toBe(1);
-        expect(reads[0].targetId).toBe(room);
-        expect(Number(reads[0].lastReadAt)).toBe(Number(message[0].createdAt));
+        expect(JSON.parse(reads[0].data).messageId).toBe(firstMessageId);
+        expect(Number(reads[0].isRead)).toBeGreaterThan(0);
 
         const unread = await emit(userSocket, "getAllUnread", auth(USER), 4000);
         expect(unread.unreads[room]).toBeUndefined();
@@ -333,7 +331,7 @@ describe("Unread counters", () => {
         const res = await emit(adminSocket, "markDmAsRead", auth(ADMIN, { roomId: room }), 4000);
         expect(res).toEqual({ error: null });
 
-        const reads = await queryDatabase(`SELECT lastReadAt FROM dm_reads WHERE memberId = ? AND targetId = ?`, [ADMIN.id, room]);
+        const reads = await queryDatabase(`SELECT id FROM inbox WHERE type = 'dm' AND targetId = ? AND isRead IS NOT NULL`, [ADMIN.id]);
         expect(reads.length).toBe(1);
 
         const forAdmin = await emit(adminSocket, "getAllUnread", auth(ADMIN), 4000);

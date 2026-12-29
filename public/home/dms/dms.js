@@ -65,16 +65,19 @@ document.addEventListener("DOMContentLoaded", () => {
         let roomId = response?.payload?.data?.roomId;
         let currentRoom = ChatManager.getUrlParams("dm");
 
+        let isEdit = response?.payload?.meta?.messageEditId;
+        let isMine = response?.payload?.data?.author?.id === UserManager.getID();
+
         if (roomId === currentRoom) {
-            if (response?.payload?.messageEditId) {
+            if (isEdit) {
                 updateEditedMessage(response.payload);
             } else {
                 addNewMessageToChatLog(response.payload, "dm")
-                //await markAsRead(null, roomId);
+                if (!isMine) await markAsRead(response.payload.meta.messageId, roomId);
             }
         }
         // when its not the same room BUT a room id is present lets update the indicator
-        else if (roomId) {
+        else if (roomId && !isEdit && !isMine) {
             let entry = getDMsNavContainer()?.querySelector(`.entry[data-room-id='${roomId}']`);
             if (!entry) return;
             let badge = entry.querySelector(".unread-badge");
@@ -263,7 +266,7 @@ async function markAsRead(messageId = null, roomId = null) {
             messageId,
             roomId
         }, response => {
-            if (!response?.error) if (!response?.error) setDmCount(roomId, 0);
+            if (!response?.error) setDmCount(roomId, 0);
             resolve(response)
         });
     })
@@ -616,8 +619,8 @@ async function renderDmRoom(roomId) {
             ElementLoader.stop(getDmHeaderElement());
 
 
-            await markAsRead(null, roomId);
             if(!appendTop){
+                await markAsRead(Object.values(dmMessages.messages)[0].meta.messageId, roomId);
                 ChatTools.Scroll.scrollDown(getContentMainContainer(), {
                     tolerancePx: 10
                 });
@@ -686,6 +689,48 @@ async function deleteDmRoom() {
     }
 }
 
+async function getMessengerMessage(text, data, room) {
+    let participants = Object.values(room.participants);
+
+    if (participants.length !== 2) return null;
+
+    let target = participants.find(member => member.id !== UserManager.getID());
+    let publicKey = await Crypto.getPublicKey();
+    let homeServer = await Client().GetHomeServer();
+
+    if (!target?.publicKey || !publicKey || !homeServer) return null;
+
+    let gid = await Crypto.GenerateGid(publicKey);
+    let targetGid = await Crypto.GenerateGid(target.publicKey);
+
+    let message = {
+        author: {
+            gid,
+            publicKey,
+            home_server: homeServer
+        },
+        targetIdentifier: target.publicKey,
+        timestamp: data.timestamp,
+        messageId: data.timestamp,
+        type: "user_message"
+    }
+
+    // if we already encrypted it for the dm we can just reuse it here
+    if (data.encrypted) {
+        message[gid] = Crypto.GetEnvelopeStructure(data.message[UserManager.getID()]);
+        message[targetGid] = Crypto.GetEnvelopeStructure(data.message[target.id]);
+    }
+    else {
+        let ownMessage = await Crypto.EncryptEnvelope(text, publicKey);
+        let targetMessage = await Crypto.EncryptEnvelope(text, target.publicKey);
+
+        message[gid] = Crypto.GetEnvelopeStructure(ownMessage);
+        message[targetGid] = Crypto.GetEnvelopeStructure(targetMessage);
+    }
+
+    return await Crypto.signJson(message);
+}
+
 async function sendDmMessage(text, currentDmObj) {
     if (!text) throw new Error("text is required");
 
@@ -706,7 +751,19 @@ async function sendDmMessage(text, currentDmObj) {
 
     await setPayloadText(text, payload, currentDmObj);
 
+    let messenger = null;
+
+    if (!payload.messageEditId && isLauncher() && typeof Client().GetHomeServer === "function") {
+        try {
+            messenger = await getMessengerMessage(text, payload.data, currentDmObj);
+        }
+        catch (error) {
+            console.error("Couldnt prepare messenger message", error);
+        }
+    }
+
     socket.emit("sendDmMessage", {
+        messenger,
         id: UserManager.getID(),
         token: UserManager.getToken(),
         payload

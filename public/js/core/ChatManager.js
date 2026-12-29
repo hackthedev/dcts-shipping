@@ -646,6 +646,19 @@ class ChatManager {
                         if (clientBanner && clientBanner !== UserManager.getBanner()) await UserManager.updateMember({banner: clientBanner});
                     }
 
+                    if (response?.finishedOnboarding && typeof Client().GetHomeServer === "function") {
+                        try {
+                            let homeServer = await Client().GetHomeServer();
+
+                            if (homeServer && homeServer !== response.homeServer) {
+                                await UserManager.updateMember({homeServer});
+                            }
+                        }
+                        catch (error) {
+                            console.error("Couldnt sync home server", error);
+                        }
+                    }
+
                     UserManager.saveAccount()
                 }
 

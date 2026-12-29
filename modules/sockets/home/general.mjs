@@ -2,35 +2,10 @@ import {usersocket} from "../../../index.mjs";
 import { io } from "../../functions/init/sockets.mjs";
 import Logger from "@hackthedev/terminal-logger"
 import { queryDatabase } from "../../functions/mysql/mysql.mjs";
-import {createMemberDmRoom, saveRoomDmMessage} from "./dms/rooms.mjs";
 import {getActiveServerId} from "../../functions/servers.mjs";
 
+export {sendSystemMessage} from "../../../sdk/v1/backend/dcts_sdk.mjs";
 
-export async function sendSystemMessage(targetUserId, text) {
-    if (!targetUserId || !text) throw new Error("targetUserId and text required");
-
-    let { roomId } = await createMemberDmRoom("system", [targetUserId]);
-
-    let payload = {
-        data: {
-            message: {},
-            roomId,
-            author: { id: "system" },
-            reply: { id: null },
-            timestamp: new Date().getTime()
-        }
-    }
-
-    payload.data.message[targetUserId] = text;
-
-    await saveRoomDmMessage(payload);
-
-    payload.meta.author = { id: "system", name: "System", icon: "/img/default_pfp.png" };
-    payload.meta.reply = { id: null };
-
-    io.in(roomId).emit("newDmMessage", { payload });
-    return payload;
-}
 
 async function emitToThread(threadId, event, payload) {
     const rows = await queryDatabase(

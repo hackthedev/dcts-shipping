@@ -59,6 +59,10 @@ class ChannelTree {
                     sortedChans.forEach(chan => {
                         let channel = chanCollection[chan];
 
+                        if (channel.type === "voice" && window.voip?.room?.name === String(channel.id)) {
+                            voip.setVoiceBitrate(channel.bitrate ?? 128).catch(console.error);
+                        }
+
                         let channelHTML = `
                             <li draggable="true"
                                 channelType="${channel.type}" 

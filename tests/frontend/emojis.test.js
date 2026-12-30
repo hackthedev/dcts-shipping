@@ -25,8 +25,26 @@ describe("[Frontend] Emoji picker", () => {
     loadScript("../../public/js/libs/chat-tools/ChatTools.js", "ChatTools");
     loadScript("../../public/js/core/ChatManager.js", "ChatManager");
     loadScript("../../public/js/emojis.js", "getEmojis", [
-        "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji"
+        "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji", "createGifEntry"
     ]);
+
+    test("GIF visibility and blur are independent for each category", () => {
+        const settings = ChatManager.Settings.getOptions("media");
+        const sensitive = {fileHash: "a", isSensitive: true};
+        const nsfw = {fileHash: "b", isNSFW: true};
+
+        expect(window.createGifEntry(sensitive, settings)).toBeNull();
+        expect(window.createGifEntry(nsfw, settings)).toBeNull();
+
+        settings.enableSensitiveGifs.value = true;
+        expect(window.createGifEntry(sensitive, settings).querySelector(".notice").textContent).toBe("Sensitive");
+        expect(window.createGifEntry(nsfw, settings)).toBeNull();
+
+        settings.enableNSFWGifs.value = true;
+        settings.blurSensitiveGifs.value = false;
+        expect(window.createGifEntry(sensitive, settings).querySelector(".notice")).toBeNull();
+        expect(window.createGifEntry(nsfw, settings).querySelector(".notice").textContent).toBe("NSFW");
+    });
 
     test("the default list matches the local SVGs without duplicate variants", () => {
         const directory = new URL("../../public/img/default_emojis/", import.meta.url);

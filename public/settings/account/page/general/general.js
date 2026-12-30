@@ -5,7 +5,7 @@ document.addEventListener("pagechange", e => {
     renderGeneralAppSettings();
 });
 
-let clientSettings = ChatManager.Settings.getOptions()
+let clientSettings = ChatManager.Settings.getOptions("navigation")
 let originalSettings = structuredClone(clientSettings);
 
 function saveSetting(setting, value){

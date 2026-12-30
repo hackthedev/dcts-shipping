@@ -28,13 +28,15 @@ function initChannelSettings(){
                 )
             }
             else{
-                if(response?.data?.permissions) delete response.data.permissions;
-                if(response?.data?.msgCount) delete response.data.msgCount;
-                if(response?.data?.sortId) delete response.data.sortId;
-                if(response?.data?.type) delete response.data.type;
+                const channel = {
+                    name: response.data.name,
+                    description: response.data.description ?? ""
+                };
 
-                originalChannelInfo = JSON.stringify(response.data);
-                showChannelSettings(response.data);
+                if (response.data.type === "voice") channel.bitrate = response.data.bitrate ?? 128;
+
+                originalChannelInfo = JSON.stringify(channel);
+                showChannelSettings(channel);
 
                 // chart shit
                 let channels = await getChannelTree(getUrlParams("group"));
@@ -63,39 +65,45 @@ function initChannelSettings(){
     });
 }
 
-function showChannelSettings(response){
-    let channelSettings = document.getElementById("channel_settings");
-    channelSettings.innerHTML = "";
+function showChannelSettings(channel) {
+    const container = document.getElementById("channel_settings");
+    container.innerHTML = "";
 
-    channelSettings.insertAdjacentElement("beforeend",
-        JsonEditor.getSettingElement(
-            response.name,
-            "Channel Name",
-            "",
-            v => {
-                response.name = v;
-                if (checkJsonChanges(response, originalChannelInfo)) {
-                    showSaveSettings(async () => {
-                        saveChannelInfo(response);
-                    })
-                }
-            }
-        )
-    );
+    function update(key, value) {
+        channel[key] = value;
 
-    channelSettings.insertAdjacentElement("beforeend",
-        JsonEditor.getSettingElement(
-            response.description,
-            "Channel Description",
-            "",
-            v => {
-                response.description = v;
-                if (checkJsonChanges(response, originalChannelInfo)) {
-                    showSaveSettings(async () => {
-                        saveChannelInfo(response);
-                    })
-                }
-            }
-        )
-    );
+        if (checkJsonChanges(channel, originalChannelInfo)) {
+            showSaveSettings(() => saveChannelInfo(channel));
+        }
+    }
+
+    container.appendChild(JsonEditor.getSettingElement(
+        channel.name, "Channel Name", "", value => update("name", value)
+    ));
+
+    container.appendChild(JsonEditor.getSettingElement(
+        channel.description, "Channel Description", "", value => update("description", value)
+    ));
+
+    if (channel.bitrate === undefined) return;
+
+    container.insertAdjacentHTML("beforeend", `
+        <hr>
+        <label for="vc-br">Voice Bitrate</label>
+        <div class="vc-range">
+            <input id="vc-br" type="range" min="100" max="192" step="1">
+            <output for="vc-br"></output> kbps
+        </div>
+    `);
+
+    const bitrate = container.querySelector("#vc-br");
+    const output = container.querySelector("output");
+
+    bitrate.value = channel.bitrate;
+    output.value = bitrate.value;
+
+    bitrate.oninput = () => {
+        output.value = bitrate.value;
+        update("bitrate", bitrate.valueAsNumber);
+    };
 }

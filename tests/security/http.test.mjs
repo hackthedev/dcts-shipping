@@ -106,7 +106,10 @@ describe("LiveKit token endpoint", () => {
         const res = await post("/token", tokenBody(USER, CHANNEL_VOICE, { participantName: ADMIN.name }));
         expect(res.status).toBe(200);
 
-        const payload = jwtPayload((await res.json()).token);
+        const {token, bitrate} = await res.json();
+        expect(bitrate).toBe(128);
+
+        const payload = jwtPayload(token);
         expect(payload.sub).toBe(USER.id);
         expect(payload.video.room).toBe(CHANNEL_VOICE);
     });

@@ -24,7 +24,6 @@ class VoIP {
 
         // cam shit
         // onlyfriends when?
-        this._micPub = null;
         this._camPub = null;
 
         this.configureUrls();
@@ -36,10 +35,17 @@ class VoIP {
         this._primedMicKey = null;
 
         if (typeof window !== "undefined") {
-            window.addEventListener("micsettingschange", () => {
-                this._handleMicSettingsChange().catch((error) => {
-                    console.warn("Failed to apply mic settings:", error);
-                });
+            let updateMic;
+
+            window.addEventListener("storage", event => {
+                if (!event.key?.startsWith("settings.vc.mic.")) return;
+
+                clearTimeout(updateMic);
+                updateMic = setTimeout(() => {
+                    this._handleMicSettingsChange().catch(error => {
+                        console.warn("Failed to apply mic settings:", error);
+                    });
+                }, 50);
             });
         }
     }
@@ -202,46 +208,30 @@ class VoIP {
         return !!lp.isMicrophoneEnabled;
     }
 
-    _readMicBoolSetting(cookieName, fallback = true) {
-        const rawValue = CookieManager.getCookie(cookieName);
-        if (rawValue == null || rawValue === "") return fallback;
-        return CookieManager.parseBool(rawValue);
-    }
-
-    _getMicSettings() {
-        const deviceId = CookieManager.getCookie("settings.vc.mic.deviceId") || null;
-
+    static getMicSettings() {
         return {
-            deviceId,
-            echoCancellation: this._readMicBoolSetting("settings.vc.mic.echoCancellation", true),
-            noiseSuppression: this._readMicBoolSetting("settings.vc.mic.noiseSuppression", true),
+            deviceId: localStorage.getItem("settings.vc.mic.deviceId") || "",
+            echoCancellation: localStorage.getItem("settings.vc.mic.echoCancellation") !== "false",
+            noiseSuppression: localStorage.getItem("settings.vc.mic.noiseSuppression") !== "false"
         };
     }
 
-    _buildMicCaptureOptions(settings = this._getMicSettings()) {
+    static getMicCaptureOptions(settings) {
         const options = {
             echoCancellation: settings.echoCancellation,
             noiseSuppression: settings.noiseSuppression,
+            voiceIsolation: settings.noiseSuppression,
             autoGainControl: false,
             channelCount: 1,
-            sampleRate: 48000,
+            sampleRate: 48000
         };
 
-        if (settings.deviceId) options.deviceId = { exact: settings.deviceId };
+        if (settings.deviceId) options.deviceId = {exact: settings.deviceId};
 
         return options;
     }
 
-    _syncRoomMicDefaults(settings = this._getMicSettings()) {
-        if (!this.room?.options) return;
-
-        this.room.options.audioCaptureDefaults = {
-            ...this._buildMicCaptureOptions(settings),
-            voiceIsolation: settings.noiseSuppression,
-        };
-    }
-
-    _getMicPrimeKey(settings = this._getMicSettings()) {
+    _getMicPrimeKey(settings) {
         return JSON.stringify({
             deviceId: settings.deviceId || "",
             echoCancellation: !!settings.echoCancellation,
@@ -249,7 +239,7 @@ class VoIP {
         });
     }
 
-    async _primeMicrophone(settings = this._getMicSettings(), force = false) {
+    async _primeMicrophone(settings, force = false) {
         if (!navigator?.mediaDevices?.getUserMedia) return;
 
         const primeKey = this._getMicPrimeKey(settings);
@@ -258,7 +248,7 @@ class VoIP {
         // Priming the input once here makes PipeWire expose the mic node
         // before LiveKit tries to publish it inside the desktop client.
         const stream = await navigator.mediaDevices.getUserMedia({
-            audio: this._buildMicCaptureOptions(settings),
+            audio: VoIP.getMicCaptureOptions(settings),
             video: false,
         });
 
@@ -269,67 +259,62 @@ class VoIP {
         }
     }
 
-    async _applyMicDevice(settings = this._getMicSettings()) {
-        this._syncRoomMicDefaults(settings);
+    async _enableMicrophone({forcePrime = false} = {}) {
+        const room = this.room;
+        if (!room?.localParticipant) return null;
 
-        if (!this.room?.localParticipant) return;
-
-        if (settings.deviceId && typeof this.room.switchActiveDevice === "function") {
-            await this.room.switchActiveDevice("audioinput", settings.deviceId);
-        }
-    }
-
-    async _enableMicrophone({ forcePrime = false } = {}) {
-        if (!this.room?.localParticipant) return null;
-
-        const settings = this._getMicSettings();
-
+        const settings = VoIP.getMicSettings();
         await this._primeMicrophone(settings, forcePrime);
-        await this._applyMicDevice(settings);
+        if (this.room !== room) return null;
 
-        this._micPub = await this.room.localParticipant.setMicrophoneEnabled(true, {
-            ...this._buildMicCaptureOptions(settings),
-            voiceIsolation: settings.noiseSuppression,
+        room.options.audioCaptureDefaults = VoIP.getMicCaptureOptions(settings);
+        this._micPub = await room.localParticipant.setMicrophoneEnabled(true, room.options.audioCaptureDefaults, {
+            audioPreset: room.options.publishDefaults.audioPreset
         });
 
         return this._micPub;
     }
 
     async _handleMicSettingsChange() {
-        const settings = this._getMicSettings();
+        const participant = this._lp();
+        if (!participant) return;
 
-        this._primedMicKey = null;
-        this._syncRoomMicDefaults(settings);
+        const mic = participant.getTrackPublication(LivekitClient.Track.Source.Microphone);
+        if (!mic?.track) return;
 
-        if (!this.room?.localParticipant) return;
+        if (this._micEnabled()) await this._primeMicrophone(VoIP.getMicSettings());
+        if (participant !== this._lp()) return;
 
-        if (!this._micEnabled()) {
-            await this._applyMicDevice(settings);
-            return;
-        }
+        const enabled = this._micEnabled();
+        await participant.unpublishTrack(mic.track);
+        this._micPub = null;
 
-        await this._primeMicrophone(settings, true);
-        await this._applyMicDevice(settings);
-        this._micPub = await this.room.localParticipant.setMicrophoneEnabled(true, {
-            ...this._buildMicCaptureOptions(settings),
-            voiceIsolation: settings.noiseSuppression,
-        });
+        if (enabled && participant === this._lp()) await this._enableMicrophone();
+    }
+
+    async setVoiceBitrate(kbps) {
+        const maxBitrate = kbps * 1000;
+        if (this.room.options.publishDefaults.audioPreset.maxBitrate === maxBitrate) return;
+
+        this.room.options.publishDefaults.audioPreset = {maxBitrate};
+
+        const sender = this._micPub?.track?.sender;
+        if (!sender) return;
+
+        const params = sender.getParameters();
+        if (!params.encodings?.length) return;
+
+        params.encodings[0].maxBitrate = maxBitrate;
+        await sender.setParameters(params);
     }
 
     async joinRoom(roomName, userName, memberId, channelId) {
         if(!roomName && roomName !== 0) throw new Error("Cant join room cauz no room name provided")
-        const micSettings = this._getMicSettings();
+        const micSettings = VoIP.getMicSettings();
 
         this.room = new LivekitClient.Room({
-            publishDefaults: {
-                audioPreset: LivekitClient.AudioPresets.musicHighQuality
-            },
-            audioCaptureDefaults: {
-                ...this._buildMicCaptureOptions(micSettings),
-                voiceIsolation: micSettings.noiseSuppression,
-            }
+            audioCaptureDefaults: VoIP.getMicCaptureOptions(micSettings)
         });
-
 
         this.room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, publication, participant) => {
             const src = publication?.source ?? track?.source;
@@ -384,7 +369,8 @@ class VoIP {
         });
 
         try {
-            const token = await this.getToken(roomName, userName, memberId, channelId);
+            const {token, bitrate = 128} = await this.getToken(roomName, userName, memberId, channelId);
+            this.room.options.publishDefaults.audioPreset = {maxBitrate: bitrate * 1000};
             await this.room.connect(this.LIVEKIT_URL, token);
 
             await this._enableMicrophone({ forcePrime: true });
@@ -581,7 +567,7 @@ class VoIP {
             audioEl.muted = isDeafened || isSelf;
 
             const p = this.getVolume(memberId, isScreen);
-            audioEl.volume = Math.max(0, Math.min(1, (Number(p) || 100) / 100));
+            audioEl.volume = Math.min(1, p / 100);
         }
     }
 
@@ -603,6 +589,7 @@ class VoIP {
     async setVcVolume(memberId, isScreen, percent) {
         const p = Math.max(0, Math.min(400, Number(percent) || 0));
         this.setVolume(memberId, isScreen, p);
+        localStorage.setItem("settings.vc.volume." + this._audioKey(memberId, isScreen), p);
 
         if (isScreen) return;
 
@@ -668,8 +655,7 @@ class VoIP {
         }
 
         const gain = this._audioCtx.createGain();
-        const p = this._volumes.get(key);
-        gain.gain.value = (p == null ? 100 : p) / 100;
+        gain.gain.value = this.getVolume(memberId, isScreen) / 100;
 
         src.connect(gain);
         gain.connect(this._audioCtx.destination);
@@ -691,7 +677,10 @@ class VoIP {
 
     getVolume(memberId, isScreen) {
         const key = this._audioKey(memberId, isScreen);
-        return this._volumes.get(key) ?? 100;
+        if (this._volumes.has(key)) return this._volumes.get(key);
+
+        const saved = localStorage.getItem("settings.vc.volume." + key);
+        return saved !== null && saved >= 0 && saved <= 400 ? Number(saved) : 100;
     }
 
 
@@ -707,8 +696,7 @@ class VoIP {
             throw new Error(`Failed to get token: ${error.errorMessage}`);
         }
 
-        const token = await response.json();
-        return token.token;
+        return response.json();
     }
 
     async muteMic() {
@@ -738,6 +726,7 @@ class VoIP {
         if (this.room?.localParticipant) {
             if (this.onLeave) this.onLeave(this.room.localParticipant.identity);
             await this.room.disconnect();
+            this._micPub = null;
         }
     }
 }

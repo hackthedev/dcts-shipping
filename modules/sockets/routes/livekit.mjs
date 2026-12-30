@@ -50,7 +50,8 @@ export async function initLivekitEndpoints(){
             return;
         }
 
-        if (!resolveChannelById(channelId) || String(roomName) !== String(channelId)) {
+        const channel = resolveChannelById(channelId);
+        if (!channel || String(roomName) !== String(channelId)) {
             res.status(403).json({error: "You're not allowed to chat here"});
             return;
         }
@@ -66,7 +67,7 @@ export async function initLivekitEndpoints(){
         at.addGrant({roomJoin: true, room: roomName});
         const token = await at.toJwt();
 
-        res.json({token});
+        res.json({token, bitrate: channel.bitrate ?? 128});
     });
 
     app.post("/livekit/webhook", express.raw({type: "*/*"}), async (req, res) => {

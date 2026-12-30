@@ -220,6 +220,22 @@ describe("deleteChannel", () => {
 });
 
 describe("updateChannel", () => {
+    test("only voice channels accept a bitrate between 100 and 192 kbps", async () => {
+        const update = (channelId, bitrate) => emit(adminSocket, "updateChannel", auth(ADMIN, {
+            channelId, data: {bitrate}
+        }));
+
+        expect((await update(CHANNEL_THREE, 160)).type).toBe("success");
+        expect((await update(CHANNEL_ONE, 160)).type).toBe("error");
+
+        for (const bitrate of [99, 193, 124.5, "128"]) {
+            expect((await update(CHANNEL_THREE, bitrate)).type).toBe("error");
+        }
+
+        const result = await emit(adminSocket, "getChannelInfo", auth(ADMIN, {channel: CHANNEL_THREE}));
+        expect(result.data.bitrate).toBe(160);
+    });
+
     test("an admin updates name, description, sorting and permissions", async () => {
         const treeUpdate = waitForEvent(observer, "receiveChannelTree");
         const permissions = { [DEFAULT_ROLE]: { viewChannel: 0 }, [ROLE_HELPER]: { viewChannel: 1, sendMessages: 1 } };

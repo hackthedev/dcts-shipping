@@ -54,13 +54,35 @@ class ChatManager {
                 title: "Open menus in current tab?",
                 description: "Open navigations in the current tab. Will disconnect you from a voice call.",
                 default: false
+            },
+            "enableSensitiveGifs": {
+                section: "media",
+                title: "Enable Sensitive",
+                default: false
+            },
+            "blurSensitiveGifs": {
+                section: "media",
+                title: "Blur Sensitive GIFs",
+                default: true
+            },
+            "enableNSFWGifs": {
+                section: "media",
+                title: "Enable NSFW",
+                default: false
+            },
+            "blurNSFWGifs": {
+                section: "media",
+                title: "Blur NSFW GIFs",
+                default: true
             }
         }
 
-        static getOptions(){
+        static getOptions(section = null){
             let optionsObj = {}
 
             for(let optionKey of Object.keys(this.options)){
+                if (section && (this.options[optionKey].section ?? "navigation") !== section) continue;
+
                 optionsObj[optionKey] = {
                     value: ChatManager.normalizeVar(localStorage.getItem(optionKey)) ?? this.options[optionKey].default,
                     ...this.options[optionKey]

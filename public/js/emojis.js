@@ -421,13 +421,15 @@ function findEmojiByID(emojiId) {
     return emojisById.get(emojiId) ?? null;
 }
 
-async function queryGifSearch(search, page) {
+async function queryGifSearch(search, page, settings) {
     return new Promise(resolve => {
         socket.emit("searchGif", {
             id: UserManager.getID(),
             token: UserManager.getToken(),
             search,
-            page
+            page,
+            enableSensitive: settings.enableSensitiveGifs.value,
+            enableNSFW: settings.enableNSFWGifs.value
         }, function (response) {
             if (!response.error) {
                 resolve(response);
@@ -535,7 +537,10 @@ function clearGifContainer(container) {
     container.replaceChildren();
 }
 
-function createGifEntry(gif) {
+function createGifEntry(gif, settings) {
+    const type = gif.isNSFW ? "NSFW" : gif.isSensitive ? "Sensitive" : null;
+    if (type && !settings[`enable${type}Gifs`].value) return null;
+
     const server = gif.host ? `https://${gif.host}` : ChatManager.gifServer;
     const url = ChatTools.Sanitize.stripHTML(`${server}/upload/${gif.fileHash}`);
 
@@ -558,18 +563,27 @@ function createGifEntry(gif) {
 
     wrapper.appendChild(image);
 
-    if (gif.isNSFW || gif.isSensitive) {
-        const type = gif.isNSFW ? "nsfw" : "sensitive";
-        wrapper.classList.add(type);
+    if (type && settings[`blur${type}Gifs`].value) {
+        wrapper.classList.add(type.toLowerCase());
 
         const notice = document.createElement("span");
-        notice.className = `notice ${type}`;
-        notice.textContent = gif.isNSFW ? "NSFW" : "Sensitive";
+        notice.className = `notice ${type.toLowerCase()}`;
+        notice.textContent = type;
         wrapper.appendChild(notice);
     }
 
     return wrapper;
 }
+
+window.addEventListener("storage", event => {
+    if (ChatManager.Settings.options[event.key]?.section !== "media") return;
+
+    const input = document.getElementById("gif-searchbar-input");
+    if (!input) return;
+
+    clearGifContainer(document.querySelector("#gif-entry-container .gif-entries-scroll"));
+    input.oninput();
+});
 
 function getGifs() {
     const header = getEmojiPickerHeaderElement();
@@ -635,6 +649,7 @@ function getGifs() {
         if (!input.isConnected) return;
 
         const query = input.value.trim();
+        const settings = ChatManager.Settings.getOptions("media");
         let allGifs;
 
         if (results.childElementCount) clearGifContainer(results);
@@ -647,7 +662,7 @@ function getGifs() {
                 value: 0
             });
 
-            const response = allGifs ?? await queryGifSearch(query, page);
+            const response = allGifs ?? await queryGifSearch(query, page, settings);
             if (!input.isConnected || current !== request) return;
 
             let {gifs, hasMore} = response;
@@ -664,7 +679,10 @@ function getGifs() {
             }
 
             for (const gif of gifs) {
-                if (gif?.fileHash) batch.appendChild(createGifEntry(gif));
+                if (!gif?.fileHash) continue;
+
+                const entry = createGifEntry(gif, settings);
+                if (entry) batch.appendChild(entry);
             }
 
             await waitForPickerImages(batch, percent => {

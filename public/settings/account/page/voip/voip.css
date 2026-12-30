@@ -78,22 +78,6 @@
   margin-top: 8px;
 }
 
-.vc-range {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.vc-range input[type="range"] {
-  width: 100%;
-  accent-color: #ABB8BE;
-}
-
-.vc-range output {
-  min-width: 3ch;
-  text-align: right;
-}
-
 .vc-actions {
   display: flex;
   gap: 12px;

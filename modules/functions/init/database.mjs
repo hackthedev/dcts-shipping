@@ -742,6 +742,7 @@ export async function setupDbConnection() {
                 //
                 {name: "name", type: "varchar(255) NOT NULL"},
                 {name: "type", type: "varchar(100) NOT NULL DEFAULT 'text'"},
+                {name: "bitrate", type: "smallint unsigned DEFAULT NULL"},
                 {name: "description", type: "text DEFAULT NULL"},
                 {name: "sortId", type: "int NOT NULL DEFAULT 0"},
                 {name: "msgCount", type: "int NOT NULL DEFAULT 0"},

@@ -24,7 +24,13 @@ export default (io) => (socket) => {
                 return response({error: result?.error || "Could not load GIFs"});
             }
 
-            const gifs = result.gifs.filter(gif => gif?.fileHash);
+            const gifs = result.gifs.filter(gif => {
+                if (!gif?.fileHash) return false;
+                if (gif.isNSFW) return member.enableNSFW === true;
+                if (gif.isSensitive) return member.enableSensitive === true;
+
+                return true;
+            });
 
             response({
                 error: null,

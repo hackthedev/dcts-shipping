@@ -37,6 +37,16 @@ export default (io) => (socket) => {
                 var channelObj = resolveChannelById(member.channelId);
                 if(!channelObj) return response({ type: "error", msg: "Channel not found" });
 
+                if (member.data.bitrate !== undefined) {
+                    const bitrate = member.data.bitrate;
+
+                    if (channelObj.type !== "voice" || !Number.isInteger(bitrate) || bitrate < 100 || bitrate > 192) {
+                        return response({type: "error", msg: "Voice channel bitrate must be between 100 and 192 kbps"});
+                    }
+
+                    channelObj.bitrate = bitrate;
+                }
+
                 if(member?.data?.name) channelObj.name = String(member.data.name);
                 if(member?.data?.description) channelObj.description = String(member.data.description);
                 if(member?.data?.permissions) channelObj.permissions = member.data.permissions;

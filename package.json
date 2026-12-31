@@ -30,7 +30,7 @@
     "htmlparser2": "^12",
     "isomorphic-dompurify": "^3.23.0",
     "js-yaml": "^5.6.2",
-    "jsdom": "^31.3.0",
+    "jsdom": "31.0.1",
     "jsonwebtoken": "^9.0.3",
     "livekit-server-sdk": "^2.21.0",
     "multer": "^2.5.0",

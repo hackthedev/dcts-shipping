@@ -22,6 +22,7 @@ export function getDefaultGroupIcon(){
 }
 
 export async function getPublicServerInfoObject(){
+    const icon = getSetting("icon") || getDefaultGroupIcon();
 
     return {
         serverinfo: {
@@ -29,7 +30,7 @@ export async function getPublicServerInfoObject(){
             description: getSetting("description"),
             about: getSetting("about"),
             banner: getSetting("bannerUrl") ? DCTS.Tools.Media.getInternalUrl(getSetting("bannerUrl")) : null,
-            icon: DCTS.Tools.Media.getInternalUrl(getSetting("icon") ?? getDefaultGroupIcon()),
+            icon: icon ? DCTS.Tools.Media.getInternalUrl(icon) : null,
             countryCode: getSetting("countryCode"),
             slots: {
                 online: await getOnlineMemberCount(),
@@ -40,10 +41,7 @@ export async function getPublicServerInfoObject(){
             uploadFileTypes: getSetting("uploadFileTypes"),
             messageLoadLimit: getSetting("messageLoadLimit"),
             voip: serverconfig.serverinfo.livekit.enabled,
-            registration: {
-                enabled: getSetting("registrationEnabled"),
-                accessCodes: serverconfig.serverinfo.registration.accessCodes,
-            },
+            registration: getSetting("registrationEnabled"),
             instance: {
                 contact: {
                     email: getSetting("contactEmail"),

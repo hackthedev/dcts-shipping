@@ -12,7 +12,8 @@ import {
     getServer,
     getServers,
     getServerRoles,
-    getServerSettings,
+    getManagementSetting,
+    getManagementServerSettings,
     normalizeServerId,
     setServerSettingForServer,
     setServerSettings,
@@ -26,156 +27,17 @@ import {
 } from "./managementAccess.mjs";
 import {permList} from "../permissions.mjs";
 
-const DEFAULT_HOST = "127.0.0.1";
-const DEFAULT_BODY_LIMIT = 1024 * 1024;
-const MEMBER_ID_PATTERN = /^\d{12}$/;
-const ROLE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,100}$/;
-const PERMISSION_NAME_PATTERN = /^[a-zA-Z0-9_.-]{1,100}$/;
+const defaultHost = "127.0.0.1";
+const defaultBodyLimit = 1024 * 1024;
+const memberIdPattern = /^\d{12}$/;
+const roleIdPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+const permissionNamePattern = /^[a-zA-Z0-9_.-]{1,100}$/;
 
-const SERVER_SETTING_ALIASES = {
-    banner: "banner_url",
-    registrationEnabled: "registration_enabled",
-    powDifficulty: "pow_difficulty",
-    maxUploadStorage: "maxUploadStorageMb",
-    "serverinfo.name": "name",
-    "serverinfo.description": "description",
-    "serverinfo.setup": "setup",
-    "serverinfo.port": "port",
-    "serverinfo.webPort": "webPort",
-    "serverinfo.url": "url",
-    "serverinfo.app.url.dcts": "url",
-    "serverinfo.banner": "banner_url",
-    "serverinfo.icon": "icon",
-    "serverinfo.about": "about",
-    "serverinfo.home.title": "homeTitle",
-    "serverinfo.home.subtitle": "homeSubtitle",
-    "serverinfo.maxUploadStorage": "maxUploadStorageMb",
-    "serverinfo.maxUploadStorageMb": "maxUploadStorageMb",
-    "serverinfo.messenger.defaultFileUploadLimit": "messengerDefaultFileUploadLimitMB",
-    "serverinfo.dms.maxParticipants": "maxDmParticipants",
-    "serverinfo.slots.limit": "slots",
-    "serverinfo.slots.reserved": "reserved",
-    "serverinfo.slots.ipWhitelist": "slotsIpWhitelist",
-    "serverinfo.pow.difficulty": "pow_difficulty",
-    "serverinfo.registration.enabled": "registration_enabled",
-    "serverinfo.login.maxLoginAttempts": "maxLoginAttempts",
-    "serverinfo.defaultChannel": "defaultChannel",
-    "serverinfo.countryCode": "countryCode",
-    "serverinfo.messageLoadLimit": "messageLoadLimit",
-    "serverinfo.reports.enabled": "reportsEnabled",
-    "serverinfo.uploadFileTypes": "uploadFileTypes",
-    "serverinfo.rateLimit": "rateLimit",
-    "serverinfo.dropInterval": "dropInterval",
-    "serverinfo.defaultTheme": "defaultTheme",
-    "serverinfo.system.members.allowCountryCode": "showMemberCountryCodes",
-    "serverinfo.system.members.ignoreTimeout": "inactiveMemberIgnoreTimeout",
-    "serverinfo.system.welcome.enabled": "welcomeMessageEnabled",
-    "serverinfo.system.welcome.message": "welcomeMessageText",
-};
-
-const PATCHABLE_SERVER_SETTINGS = new Set([
-    "name",
-    "description",
-    "setup",
-    "banner_url",
-    "icon",
-    "about",
-    "homeTitle",
-    "homeSubtitle",
-    "port",
-    "webPort",
-    "url",
-    "maxUploadStorageMb",
-    "messengerDefaultFileUploadLimitMB",
-    "maxDmParticipants",
-    "slots",
-    "reserved",
-    "slotsIpWhitelist",
-    "pow_difficulty",
-    "registration_enabled",
-    "maxLoginAttempts",
-    "defaultChannel",
-    "countryCode",
-    "messageLoadLimit",
-    "reportsEnabled",
-    "uploadFileTypes",
-    "rateLimit",
-    "dropInterval",
-    "defaultTheme",
-    "showMemberCountryCodes",
-    "inactiveMemberIgnoreTimeout",
-    "welcomeMessageEnabled",
-    "welcomeMessageText",
-    "moderation.ip.urlWhitelist",
-    "moderation.ip.companyDomainWhitelist",
-    "moderation.ip.blacklist",
-    "moderation.ip.whitelist",
-    "moderation.ip.blockedCountryCodes",
-    "moderation.ip.blockDataCenter",
-    "moderation.ip.blockSatelite",
-    "moderation.ip.blockCrawler",
-    "moderation.ip.blockBogon",
-    "moderation.ip.blockProxy",
-    "moderation.ip.blockVPN",
-    "moderation.ip.blockTor",
-    "moderation.ip.blockAbuser",
-    "moderation.ratelimit.actions.user_slowmode",
-    "moderation.ratelimit.actions.user_slowmode_duration",
-    "moderation.ratelimit.actions.ratelimit",
-    "moderation.ratelimit.record_history",
-    "moderation.bans.allowXSSTesting",
-    "moderation.bans.displayName",
-    "moderation.bans.displayMessageNotice",
-    "moderation.bans.ipBanDuration",
-    "moderation.bans.memberListHideBanned",
-    "instance.contact.email",
-    "instance.contact.website",
-    "instance.contact.reddit",
-    "instance.contact.discord",
-    "instance.contact.github",
-    "instance.contact.signal",
-    "instance.contact.owner",
-    "discovery.enabled",
-    "discovery.networkSyncing",
-    "discovery.defaultStatus",
-    "discovery.hosts",
-]);
-
-const NESTED_BOOLEAN_SETTINGS = new Set([
-    "moderation.ip.blockDataCenter",
-    "moderation.ip.blockSatelite",
-    "moderation.ip.blockCrawler",
-    "moderation.ip.blockBogon",
-    "moderation.ip.blockProxy",
-    "moderation.ip.blockVPN",
-    "moderation.ip.blockTor",
-    "moderation.ip.blockAbuser",
-    "moderation.bans.allowXSSTesting",
-    "moderation.bans.memberListHideBanned",
-    "discovery.enabled",
-    "discovery.networkSyncing",
-]);
-
-const NESTED_NUMBER_SETTINGS = new Set([
-    "moderation.ratelimit.actions.user_slowmode",
-    "moderation.ratelimit.actions.ratelimit",
-]);
-
-const NESTED_JSON_SETTINGS = new Set([
-    "moderation.ip.urlWhitelist",
-    "moderation.ip.companyDomainWhitelist",
-    "moderation.ip.blacklist",
-    "moderation.ip.whitelist",
-    "moderation.ip.blockedCountryCodes",
-    "instance.contact.owner",
-    "discovery.hosts",
-]);
-
-const MEMBER_UPDATE_FIELDS = new Set([
+const memberUpdateFields = new Set([
     "onboarding",
 ]);
 
-const MEMBER_PROTECTED_FIELDS = new Set([
+const memberProtectedFields = new Set([
     "id",
     "rowId",
     "token",
@@ -190,7 +52,7 @@ const MEMBER_PROTECTED_FIELDS = new Set([
     "isMuted",
 ]);
 
-const ROLE_UPDATE_FIELDS = new Set([
+const roleUpdateFields = new Set([
     "name",
     "color",
     "background",
@@ -201,7 +63,7 @@ const ROLE_UPDATE_FIELDS = new Set([
     "hasRole",
 ]);
 
-const SERVER_DELETE_TABLES = [
+const serverDeleteTables = [
     "role_permissions",
     "role_members",
     "role_tokens",
@@ -256,7 +118,7 @@ function sendEmpty(res, status = 204) {
     res.end();
 }
 
-async function readJsonBody(req, limit = DEFAULT_BODY_LIMIT) {
+async function readJsonBody(req, limit = defaultBodyLimit) {
     if (req.method === "GET" || req.method === "HEAD") return {};
 
     const chunks = [];
@@ -363,7 +225,7 @@ function requireObject(value, name = "body") {
 
 function normalizeRoleId(roleId) {
     const id = String(roleId ?? "").trim();
-    if (!ROLE_ID_PATTERN.test(id)) {
+    if (!roleIdPattern.test(id)) {
         throw httpError(400, "invalid_role_id", "Invalid role id");
     }
     return id;
@@ -371,7 +233,7 @@ function normalizeRoleId(roleId) {
 
 function normalizeMemberId(memberId) {
     const id = String(memberId ?? "").trim();
-    if (!MEMBER_ID_PATTERN.test(id)) {
+    if (!memberIdPattern.test(id)) {
         throw httpError(400, "invalid_member_id", "Invalid member id");
     }
     return id;
@@ -418,127 +280,52 @@ function normalizeLimitedText(value, name, maxLength, {sanitize = true} = {}) {
     return text;
 }
 
-function normalizeServerSetting(key, value) {
-    const setting = SERVER_SETTING_ALIASES[key] ?? key;
-    if (!PATCHABLE_SERVER_SETTINGS.has(setting)) {
-        throw httpError(400, "unknown_setting", `Unknown server setting: ${key}`);
-    }
+function normalizeServerSetting(name, value) {
+    const setting = getManagementSetting(name);
+    if (!setting) throw httpError(400, "unknown_setting", `Unknown server setting: ${name}`);
 
-    if (NESTED_BOOLEAN_SETTINGS.has(setting)) {
-        return [setting, normalizeBoolean(value, setting)];
+    const {key, type, maxLength = 500} = setting;
+    if (type === "boolean") {
+        return [key, normalizeBoolean(value, name)];
     }
-    if (NESTED_NUMBER_SETTINGS.has(setting)) {
-        return [setting, normalizeInteger(value, setting, {min: 0})];
+    if (type === "number") {
+        return [key, normalizeInteger(value, name, {min: setting.min ?? 0, max: setting.max})];
     }
-    if (NESTED_JSON_SETTINGS.has(setting)) {
-        if (setting === "instance.contact.owner") {
-            if (!value || typeof value !== "object" || Array.isArray(value)) {
-                throw httpError(400, "invalid_value", `${setting} must be an object`);
+    if (type === "json") {
+        if (Array.isArray(setting.default)) {
+            if (!Array.isArray(value)) {
+                throw httpError(400, "invalid_value", `${name} must be an array`);
             }
-        } else if (!Array.isArray(value)) {
-            throw httpError(400, "invalid_value", `${setting} must be an array`);
+            if (key === "slotsIpWhitelist" && value.some(item => typeof item !== "string")) {
+                throw httpError(400, "invalid_value", `${name} must be a string array`);
+            }
+        } else if (!value || typeof value !== "object" || Array.isArray(value)) {
+            throw httpError(400, "invalid_value", `${name} must be an object`);
         }
-        return [setting, value];
+        return [key, value];
     }
-    if (setting === "moderation.bans.displayMessageNotice") {
-        return [setting, sanitizeHTML(String(value ?? "")).slice(0, 500)];
+    if (setting.html) {
+        return [key, sanitizeHTML(String(value ?? "")).slice(0, maxLength)];
     }
-    if (setting === "discovery.defaultStatus") {
-        const status = normalizeLimitedText(value, setting, 255).toLowerCase();
-        if (!["verified", "pending", "blocked", "block"].includes(status)) {
-            throw httpError(
-                400,
-                "invalid_value",
-                "discovery.defaultStatus must be verified, pending or blocked",
-            );
-        }
-        return [setting, status === "block" ? "blocked" : status];
-    }
-    if (setting.includes(".")) {
-        return [setting, normalizeLimitedText(value, setting, 500, {
-            sanitize: false,
-        })];
-    }
-    if (setting === "port" || setting === "webPort") {
-        return [setting, normalizeInteger(value, setting, {min: 1, max: 65535})];
-    }
-    if (setting === "setup") {
-        return [setting, normalizeInteger(value, setting, {min: 0, max: 1})];
-    }
-    if (setting === "url") {
-        let domain;
+    if (key === "url") {
         try {
-            domain = validateCaddyDomain(value);
+            return [key, validateCaddyDomain(value) || "localhost"];
         } catch {
             throw httpError(400, "invalid_domain", "Invalid server domain");
         }
-        return [setting, domain || "localhost"];
-    }
-    if ([
-        "maxUploadStorageMb",
-        "messengerDefaultFileUploadLimitMB",
-        "maxDmParticipants",
-        "slots",
-        "reserved",
-        "maxLoginAttempts",
-        "messageLoadLimit",
-        "rateLimit",
-        "dropInterval",
-    ].includes(setting)) {
-        return [setting, normalizeInteger(value, setting, {min: 0})];
-    }
-    if (setting === "pow_difficulty") {
-        return [setting, normalizeInteger(value, setting, {min: 0, max: 12})];
-    }
-    if ([
-        "registration_enabled",
-        "reportsEnabled",
-        "showMemberCountryCodes",
-        "welcomeMessageEnabled",
-    ].includes(setting)) {
-        return [setting, normalizeBoolean(value, setting) ? 1 : 0];
-    }
-    if (setting === "uploadFileTypes") {
-        if (!value || typeof value !== "object" || Array.isArray(value)) {
-            throw httpError(400, "invalid_value", "uploadFileTypes must be an object");
-        }
-        return [setting, value];
-    }
-    if (setting === "slotsIpWhitelist") {
-        if (!Array.isArray(value) || value.some(item => typeof item !== "string")) {
-            throw httpError(400, "invalid_value", "slotsIpWhitelist must be a string array");
-        }
-        return [setting, value];
-    }
-    if (setting === "welcomeMessageText") {
-        return [setting, sanitizeHTML(String(value ?? "")).slice(0, 20_000)];
-    }
-    if (setting === "about") {
-        return [setting, sanitizeHTML(String(value ?? "")).slice(0, 100_000)];
-    }
-    if (setting === "name") {
-        const name = normalizeLimitedText(value, setting, 120);
-        if (!name) throw httpError(400, "invalid_value", "name must not be empty");
-        return [setting, name];
-    }
-    if (["description", "homeTitle", "homeSubtitle"].includes(setting)) {
-        return [setting, normalizeLimitedText(value, setting, 500)];
-    }
-    if (["icon", "banner_url"].includes(setting)) {
-        return [setting, normalizeLimitedText(value, setting, 100_000)];
-    }
-    if (setting === "defaultChannel" || setting === "defaultTheme") {
-        return [setting, normalizeLimitedText(value, setting, 500)];
-    }
-    if (setting === "inactiveMemberIgnoreTimeout") {
-        return [setting, normalizeLimitedText(value, setting, 255)];
-    }
-    if (setting === "countryCode") {
-        const countryCode = normalizeLimitedText(value, setting, 3).toUpperCase();
-        return [setting, countryCode || null];
     }
 
-    return [setting, String(value ?? "")];
+    const text = normalizeLimitedText(value, name, maxLength, {sanitize: Boolean(setting.column)});
+    if (key === "name" && !text) throw httpError(400, "invalid_value", "name must not be empty");
+    if (key === "countryCode") return [key, text.toUpperCase() || null];
+    if (key === "discoveryDefaultStatus") {
+        const status = text.toLowerCase();
+        if (!["verified", "pending", "blocked", "block"].includes(status)) {
+            throw httpError(400, "invalid_value", "discovery.defaultStatus must be verified, pending or blocked");
+        }
+        return [key, status === "block" ? "blocked" : status];
+    }
+    return [key, text];
 }
 
 function normalizeServerPatch(body, ignoredKeys = new Set()) {
@@ -710,7 +497,7 @@ async function handleServerItem(ctx, req, res, serverId) {
     if (!server) throw httpError(404, "server_not_found", "Server not found");
 
     if (req.method === "GET") {
-        const settings = await getServerSettings(serverId);
+        const settings = await getManagementServerSettings(serverId);
         sendJson(res, 200, {
             ...sanitizeServer(server, ctx.workerManager),
             settings,
@@ -842,7 +629,7 @@ async function deleteServerData(serverId) {
         [serverId]
     );
 
-    for (const table of SERVER_DELETE_TABLES) {
+    for (const table of serverDeleteTables) {
         await queryDatabase(`DELETE FROM ${table} WHERE serverId = ?`, [serverId]);
     }
     await queryDatabase("DELETE FROM servers WHERE id = ?", [serverId]);
@@ -970,14 +757,14 @@ async function getMemberForServer(serverId, memberId) {
 function normalizeMemberPatch(body) {
     const patch = {};
     for (const [field, value] of Object.entries(requireObject(body))) {
-        if (MEMBER_PROTECTED_FIELDS.has(field)) {
+        if (memberProtectedFields.has(field)) {
             throw httpError(
                 400,
                 "protected_field",
                 `Member field ${field} cannot be changed through this endpoint`,
             );
         }
-        if (!MEMBER_UPDATE_FIELDS.has(field)) {
+        if (!memberUpdateFields.has(field)) {
             throw httpError(400, "unknown_field", `Unknown member field: ${field}`);
         }
 
@@ -1094,7 +881,7 @@ function validatePermissions(permissions) {
     }
     const normalized = {};
     for (const [name, value] of Object.entries(permissions)) {
-        if (!PERMISSION_NAME_PATTERN.test(name)) {
+        if (!permissionNamePattern.test(name)) {
             throw httpError(400, "invalid_permission", `Invalid permission name: ${name}`);
         }
         if (value === undefined) continue;
@@ -1195,7 +982,7 @@ async function updateRole(serverId, roleId, body) {
     const updates = {};
     for (const [field, value] of Object.entries(body)) {
         if (field === "permissions") continue;
-        if (!ROLE_UPDATE_FIELDS.has(field)) {
+        if (!roleUpdateFields.has(field)) {
             throw httpError(400, "unknown_field", `Unknown role field: ${field}`);
         }
 
@@ -2009,10 +1796,10 @@ export async function startManagementApi({
     workerManager,
     caddyManager,
     token = createManagementToken(),
-    host = DEFAULT_HOST,
+    host = defaultHost,
     port = 0,
     logger = Logger,
-    bodyLimit = DEFAULT_BODY_LIMIT,
+    bodyLimit = defaultBodyLimit,
     logCredentials = true,
     getIpWhitelist = managementIpWhitelist,
 } = {}) {

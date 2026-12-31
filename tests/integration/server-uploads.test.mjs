@@ -11,13 +11,14 @@ import {
     getActiveServerId,
     getServerEmojiDirectory,
     getServerUploadDirectory,
+    getSetting, setSetting,
 } from "../../modules/functions/servers.mjs";
 
-const SERVER_ID = getActiveServerId();
-const UPLOAD_DIR = getServerUploadDirectory(SERVER_ID);
-const EMOJI_DIR = getServerEmojiDirectory(SERVER_ID);
-const PREFIX = `secup${randomHex(8)}`;
-const STORAGE_FULL_LIMIT_MB = 10 / (1024 * 1024); // ten bytes
+const testServerId = getActiveServerId();
+const uploadDir = getServerUploadDirectory(testServerId);
+const emojiDir = getServerEmojiDirectory(testServerId);
+const uploadPrefix = `secup${randomHex(8)}`;
+const storageFullLimitMb = 10 / (1024 * 1024); // ten bytes
 
 const hashes = [];
 let counter = 0;
@@ -31,7 +32,7 @@ function sha256(buffer) {
 
 function fileId() {
     counter += 1;
-    return `${PREFIX}${counter}`;
+    return `${uploadPrefix}${counter}`;
 }
 
 function remember(buffer) {
@@ -40,13 +41,13 @@ function remember(buffer) {
     return hash;
 }
 
-function ownFiles(dir = UPLOAD_DIR) {
+function ownFiles(dir = uploadDir) {
     if (!fs.existsSync(dir)) return [];
-    return fs.readdirSync(dir).filter(file => file.startsWith(PREFIX) || hashes.some(hash => file.startsWith(hash)));
+    return fs.readdirSync(dir).filter(file => file.startsWith(uploadPrefix) || hashes.some(hash => file.startsWith(hash)));
 }
 
 function removeOwnFiles() {
-    for (const dir of [UPLOAD_DIR, EMOJI_DIR]) {
+    for (const dir of [uploadDir, emojiDir]) {
         for (const file of ownFiles(dir)) fs.unlinkSync(`${dir}/${file}`);
     }
 }
@@ -69,14 +70,13 @@ async function upload(body, { member = null, name = "sec.png", id = fileId(), ch
 
 beforeAll(() => {
     seedFixtures();
-    uploadLimitBefore = serverconfig.serverinfo.maxUploadStorageMb;
-    emojiDirExisted = fs.existsSync(EMOJI_DIR);
-    emojisBefore = emojiDirExisted ? fs.readdirSync(EMOJI_DIR).sort() : [];
+    uploadLimitBefore = getSetting("maxUploadStorageMb");
+    emojiDirExisted = fs.existsSync(emojiDir);
+    emojisBefore = emojiDirExisted ? fs.readdirSync(emojiDir).sort() : [];
 });
 
 afterAll(async () => {
-    if (uploadLimitBefore === undefined) delete serverconfig.serverinfo.maxUploadStorageMb;
-    else serverconfig.serverinfo.maxUploadStorageMb = uploadLimitBefore;
+    await setSetting("maxUploadStorageMb", uploadLimitBefore);
     removeOwnFiles();
     await removeFixtures();
 });
@@ -89,7 +89,7 @@ describe("File upload", () => {
 
         expect(res.status).toBe(200);
         expect(res.body).toEqual({ ok: true, exists: false, path: `/upload/${hash}.png` });
-        expect(fs.readFileSync(`${UPLOAD_DIR}/${hash}.png`).equals(content)).toBe(true);
+        expect(fs.readFileSync(`${uploadDir}/${hash}.png`).equals(content)).toBe(true);
         expect(ownFiles()).toEqual([`${hash}.png`]);
 
         const download = await request(res.body.path);
@@ -104,7 +104,7 @@ describe("File upload", () => {
             Buffer.from(randomHex(32))
         ]);
         const hash = remember(content);
-        fs.writeFileSync(`${UPLOAD_DIR}/${hash}.wav`, content);
+        fs.writeFileSync(`${uploadDir}/${hash}.wav`, content);
 
         const res = await request(`/upload/${hash}.wav`, {headers: {Range: "bytes=12-19"}});
 
@@ -125,7 +125,7 @@ describe("File upload", () => {
         expect(second.status).toBe(200);
         expect(second.body).toEqual({ ok: true, exists: true, path: `/upload/${hash}.png` });
         expect(ownFiles().filter(file => file.startsWith(hash))).toEqual([`${hash}.png`]);
-        expect(ownFiles().filter(file => file.startsWith(PREFIX))).toEqual([]);
+        expect(ownFiles().filter(file => file.startsWith(uploadPrefix))).toEqual([]);
     });
 
     test("files can be uploaded in chunks", async () => {
@@ -137,13 +137,13 @@ describe("File upload", () => {
         const first = await upload(content.subarray(0, half), { member: USER, id, chunk: 0, total: 2 });
         expect(first.status).toBe(200);
         expect(first.body).toEqual({ ok: true, part: true });
-        expect(fs.existsSync(`${UPLOAD_DIR}/${hash}.png`)).toBe(false);
+        expect(fs.existsSync(`${uploadDir}/${hash}.png`)).toBe(false);
 
         const second = await upload(content.subarray(half), { member: USER, id, chunk: 1, total: 2 });
         expect(second.status).toBe(200);
         expect(second.body).toEqual({ ok: true, exists: false, path: `/upload/${hash}.png` });
-        expect(fs.readFileSync(`${UPLOAD_DIR}/${hash}.png`).equals(content)).toBe(true);
-        expect(ownFiles().filter(file => file.startsWith(PREFIX))).toEqual([]);
+        expect(fs.readFileSync(`${uploadDir}/${hash}.png`).equals(content)).toBe(true);
+        expect(ownFiles().filter(file => file.startsWith(uploadPrefix))).toEqual([]);
     });
 
     test("text files are accepted through the extension fallback", async () => {
@@ -153,7 +153,7 @@ describe("File upload", () => {
 
         expect(res.status).toBe(200);
         expect(res.body.path).toBe(`/upload/${hash}.txt`);
-        expect(fs.readFileSync(`${UPLOAD_DIR}/${hash}.txt`, "utf8")).toBe(content.toString());
+        expect(fs.readFileSync(`${uploadDir}/${hash}.txt`, "utf8")).toBe(content.toString());
     });
 
     test("unknown downloads return 404", async () => {
@@ -183,7 +183,7 @@ describe("Upload validation", () => {
             expect([header, res.status, (await res.json()).error]).toEqual([header, 400, error]);
         }
 
-        expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(content)))).toBe(false);
+        expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(content)))).toBe(false);
     });
 
     test("invalid file ids are rejected", async () => {
@@ -194,7 +194,7 @@ describe("Upload validation", () => {
             expect([id, res.status, res.body.error]).toEqual([id, 400, "invalid_fileId"]);
         }
 
-        expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(content)))).toBe(false);
+        expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(content)))).toBe(false);
     });
 
     test("file types that are not allowed are rejected", async () => {
@@ -207,22 +207,22 @@ describe("Upload validation", () => {
         expect(unknown.status).toBe(415);
         expect(disguised.status).toBe(415);
         expect(disguised.body.error).toContain("image/bmp");
-        expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(text)) || file.startsWith(sha256(bitmap)))).toBe(false);
-        expect(ownFiles().filter(file => file.startsWith(PREFIX))).toEqual([]);
+        expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(text)) || file.startsWith(sha256(bitmap)))).toBe(false);
+        expect(ownFiles().filter(file => file.startsWith(uploadPrefix))).toEqual([]);
     });
 
     test("the allowed types come from the server settings", async () => {
-        const saved = serverconfig.serverinfo.uploadFileTypes;
+        const saved = getSetting("uploadFileTypes");
         const content = pngBytes();
 
         try {
-            serverconfig.serverinfo.uploadFileTypes = { allowed: ["image/jpeg"], fallback: {} };
+            await setSetting("uploadFileTypes", { allowed: ["image/jpeg"], fallback: {} });
             const res = await upload(content, { member: USER });
 
             expect(res.status).toBe(415);
-            expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(content)))).toBe(false);
+            expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(content)))).toBe(false);
         } finally {
-            serverconfig.serverinfo.uploadFileTypes = saved;
+            await setSetting("uploadFileTypes", saved);
         }
     });
 });
@@ -237,7 +237,7 @@ describe("Upload limits", () => {
 
         expect([anonymous.status, anonymous.body.ok]).toEqual([413, false]);
         expect([wrongToken.status, wrongToken.body.ok]).toEqual([413, false]);
-        expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(hash))).toBe(false);
+        expect(fs.readdirSync(uploadDir).some(file => file.startsWith(hash))).toBe(false);
 
         const download = await request(`/upload/${hash}.png`);
         expect(download.status).toBe(404);
@@ -262,11 +262,11 @@ describe("Upload limits", () => {
             const rejected = await upload(tooLarge, { member: USER });
             expect(rejected.status).toBe(413);
             expect(rejected.body).toEqual({ ok: false, error: "file_too_large" });
-            expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(tooLarge)))).toBe(false);
+            expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(tooLarge)))).toBe(false);
 
             const accepted = await upload(allowed, { member: USER });
             expect(accepted.status).toBe(200);
-            expect(fs.statSync(`${UPLOAD_DIR}/${allowedHash}.png`).size).toBe(allowed.length);
+            expect(fs.statSync(`${uploadDir}/${allowedHash}.png`).size).toBe(allowed.length);
         } finally {
             for (const [id, value] of saved) {
                 if (value === undefined) delete roles[id].permissions.maxUpload;
@@ -292,7 +292,7 @@ describe("Upload limits", () => {
 
             expect(first.body).toEqual({ ok: true, part: true });
             expect(second.status).toBe(413);
-            expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(content)))).toBe(false);
+            expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(content)))).toBe(false);
         } finally {
             for (const [id, value] of saved) {
                 if (value === undefined) delete roles[id].permissions.maxUpload;
@@ -304,7 +304,7 @@ describe("Upload limits", () => {
 
     test("uploads are refused when the storage is full", async () => {
         const saved = {
-            maxUploadStorageMb: serverconfig.serverinfo.maxUploadStorageMb,
+            maxUploadStorageMb: getSetting("maxUploadStorageMb"),
         };
         const existing = pngBytes();
         const blocked = pngBytes();
@@ -313,21 +313,21 @@ describe("Upload limits", () => {
         try {
             expect((await upload(existing, { member: USER })).status).toBe(200);
 
-            serverconfig.serverinfo.maxUploadStorageMb = STORAGE_FULL_LIMIT_MB;
+            await setSetting("maxUploadStorageMb", storageFullLimitMb);
             const res = await upload(blocked, { member: USER });
 
             expect(res.status).toBe(507);
             expect(res.body).toEqual({ ok: false, error: "storage_full" });
-            expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(sha256(blocked)))).toBe(false);
+            expect(fs.readdirSync(uploadDir).some(file => file.startsWith(sha256(blocked)))).toBe(false);
         } finally {
-            serverconfig.serverinfo.maxUploadStorageMb = saved.maxUploadStorageMb;
+            await setSetting("maxUploadStorageMb", saved.maxUploadStorageMb);
         }
     });
 });
 
 describe("Emoji upload permission", () => {
     function emojiFiles() {
-        return fs.existsSync(EMOJI_DIR) ? fs.readdirSync(EMOJI_DIR).sort() : [];
+        return fs.existsSync(emojiDir) ? fs.readdirSync(emojiDir).sort() : [];
     }
 
     test("members without manageEmojis cannot upload an emoji", async () => {
@@ -340,8 +340,8 @@ describe("Emoji upload permission", () => {
         }
 
         expect(emojiFiles()).toEqual(emojisBefore);
-        expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(hash))).toBe(false);
-        expect(ownFiles().filter(file => file.startsWith(PREFIX))).toEqual([]);
+        expect(fs.readdirSync(uploadDir).some(file => file.startsWith(hash))).toBe(false);
+        expect(ownFiles().filter(file => file.startsWith(uploadPrefix))).toEqual([]);
     });
 
     test("emoji uploads need a valid login", async () => {
@@ -359,7 +359,7 @@ describe("Emoji upload permission", () => {
         expect(wrongToken.status).toBe(403);
         expect(idOnly.status).toBe(403);
         expect(emojiFiles()).toEqual(emojisBefore);
-        expect(fs.readdirSync(UPLOAD_DIR).some(file => file.startsWith(hash))).toBe(false);
+        expect(fs.readdirSync(uploadDir).some(file => file.startsWith(hash))).toBe(false);
     });
 
     test("the same member can still upload a normal file", async () => {
@@ -368,7 +368,7 @@ describe("Emoji upload permission", () => {
         const res = await upload(content, { member: USER, headers: { "x-upload-type": "upload" } });
 
         expect(res.status).toBe(200);
-        expect(fs.existsSync(`${UPLOAD_DIR}/${hash}.png`)).toBe(true);
+        expect(fs.existsSync(`${uploadDir}/${hash}.png`)).toBe(true);
         expect(emojiFiles()).toEqual(emojisBefore);
     });
 });

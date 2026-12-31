@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "fs";
-import {
-    saveConfig,
-    serverconfig,
-} from "../../modules/functions/init/config.mjs";
+import { serverconfig } from "../../modules/functions/init/config.mjs";
 import { debugmode } from "../../modules/functions/init/general.mjs";
 import { queryDatabase } from "../../modules/functions/mysql/mysql.mjs";
 import {
@@ -11,6 +8,8 @@ import {
     auth, emit, openSocket, removeFixtures, seedFixtures
 } from "../security/helpers.mjs";
 import {
+    getSetting,
+    setSetting,
     getActiveServer,
     getActiveServerId,
     getServer,
@@ -22,58 +21,42 @@ import {
 } from "../../modules/functions/servers.mjs";
 import { waitUntil } from "./server-helpers.mjs";
 
-const MEDIA_KEYS = ["maxUploadStorageMb"];
+const mediaKeys = ["maxUploadStorageMb"];
 
 let socket;
 let saved;
 
-function info() {
-    return serverconfig.serverinfo;
+const ipKeys = [
+    "urlWhitelist", "companyDomainWhitelist", "blacklist", "whitelist", "blockedCountryCodes",
+    "blockDataCenter", "blockSatelite", "blockCrawler", "blockBogon", "blockProxy", "blockVPN", "blockTor", "blockAbuser"
+];
+const banKeys = ["allowXSSTesting", "displayName", "displayMessageNotice", "ipBanDuration", "memberListHideBanned"];
+const changedKeys = [
+    "name", "description", "countryCode", "rateLimit", "dropInterval", "registrationEnabled",
+    "contactEmail", "contactOwner", "userSlowmode", "recordHistory", ...mediaKeys
+];
+
+function snapshot(keys) {
+    return Object.fromEntries(keys.map(key => [key, structuredClone(getSetting(key))]));
 }
 
-function maxUploadStorage() {
-    return info().maxUploadStorageMb ?? 1024;
-}
-
-function restoreKeys(target, snapshot, keys) {
-    for (const key of keys) {
-        if (snapshot[key] === undefined) delete target[key];
-        else target[key] = structuredClone(snapshot[key]);
-    }
+function contact() {
+    return {
+        email: getSetting("contactEmail"), website: getSetting("contactWebsite"), owner: getSetting("contactOwner"),
+        reddit: getSetting("contactReddit"), discord: getSetting("contactDiscord"),
+        github: getSetting("contactGithub"), signal: getSetting("contactSignal")
+    };
 }
 
 beforeAll(async () => {
     seedFixtures();
     socket = await openSocket();
-
-    saved = {
-        name: info().name,
-        description: info().description,
-        countryCode: info().countryCode,
-        rateLimit: info().rateLimit,
-        dropInterval: info().dropInterval,
-        registration: info().registration.enabled,
-        contact: structuredClone(info().instance.contact),
-        ratelimit: structuredClone(info().moderation.ratelimit),
-        ip: structuredClone(info().moderation.ip),
-        media: Object.fromEntries(MEDIA_KEYS.map(key => [key, info()[key]]))
-    };
+    saved = {settings: snapshot(changedKeys), ip: snapshot(ipKeys)};
 });
 
 afterAll(async () => {
     await emit(socket, "saveIpInfoSettings", auth(ADMIN, { ip: saved.ip }), 3000);
-
-    info().name = saved.name;
-    info().description = saved.description;
-    info().countryCode = saved.countryCode;
-    info().rateLimit = saved.rateLimit;
-    info().dropInterval = saved.dropInterval;
-    info().registration.enabled = saved.registration;
-    info().instance.contact = saved.contact;
-    info().moderation.ratelimit = saved.ratelimit;
-    info().moderation.ip = saved.ip;
-    restoreKeys(info(), saved.media, MEDIA_KEYS);
-
+    for (const [key, value] of Object.entries(saved.settings)) await setSetting(key, value);
     await removeFixtures();
 });
 
@@ -89,7 +72,7 @@ describe("server setting helpers", () => {
     }
 
     test("resolves serverinfo paths and database column names", async () => {
-        const expected = info().system.welcome.message;
+        const expected = getSetting("welcomeMessageText");
         const prefixed = await getServerSettingForServer(
             "0",
             "serverinfo.system.welcome.message",
@@ -107,7 +90,7 @@ describe("server setting helpers", () => {
     });
 
     test("accepts the same aliases when saving", async () => {
-        const expected = info().system.welcome.message;
+        const expected = getSetting("welcomeMessageText");
 
         await setServerSettingForServer(
             "0",
@@ -121,7 +104,7 @@ describe("server setting helpers", () => {
         )).toBe(expected);
     });
 
-    test("updates the active serverconfig when settings are read from the database", async () => {
+    test("refreshes the active setting when read from the database", async () => {
         await withActiveServer(async () => {
             const [row] = await queryDatabase(
                 "SELECT maxUploadStorageMb FROM servers WHERE id = '0'",
@@ -134,12 +117,12 @@ describe("server setting helpers", () => {
                     "UPDATE servers SET maxUploadStorageMb = ? WHERE id = '0'",
                     [changed],
                 );
-                expect(info().maxUploadStorageMb).toBe(original);
+                expect(getSetting("maxUploadStorageMb")).toBe(original);
 
                 expect(await getServerSetting(
                     "serverinfo.maxUploadStorageMb",
                 )).toBe(changed);
-                expect(info().maxUploadStorageMb).toBe(changed);
+                expect(getSetting("maxUploadStorageMb")).toBe(changed);
             } finally {
                 await queryDatabase(
                     "UPDATE servers SET maxUploadStorageMb = ? WHERE id = '0'",
@@ -150,56 +133,33 @@ describe("server setting helpers", () => {
         });
     });
 
-    test("setServerSetting writes the database and updates the active serverconfig", async () => {
+    test("setServerSetting writes JSON settings and updates the active server", async () => {
         await withActiveServer(async () => {
-            const [row] = await queryDatabase(
-                "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
-            );
-            const original = Boolean(row.blockTor);
-            const changed = !original;
-
+            const original = getSetting("blockTor");
             try {
-                await setServerSetting(
-                    "serverinfo.moderation.ip.blockTor",
-                    changed,
-                );
-
+                await setServerSetting("serverinfo.moderation.ip.blockTor", !original);
                 const [stored] = await queryDatabase(
-                    "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
+                    "SELECT value FROM serversettings WHERE serverId = '0' AND settingKey = 'blockTor'",
                 );
-                expect(Boolean(stored.blockTor)).toBe(changed);
-                expect(info().moderation.ip.blockTor).toBe(changed);
+                expect(JSON.parse(stored.value)).toBe(!original);
+                expect(getSetting("blockTor")).toBe(!original);
             } finally {
-                await setServerSetting(
-                    "serverinfo.moderation.ip.blockTor",
-                    original,
-                );
+                await setServerSetting("serverinfo.moderation.ip.blockTor", original);
             }
         });
     });
 
-    test("saveConfig writes runtime changes to the database and updates the active config", async () => {
+    test("setSetting persists runtime changes without rewriting the instance config", async () => {
         await withActiveServer(async () => {
-            const [row] = await queryDatabase(
-                "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
-            );
-            const original = Boolean(row.blockTor);
-            const changed = !original;
+            const original = getSetting("blockTor");
             const configFile = fs.readFileSync("./configs/config.json", "utf8");
-
             try {
-                info().moderation.ip.blockTor = changed;
-                await saveConfig(serverconfig);
-
-                const [stored] = await queryDatabase(
-                    "SELECT blockTor FROM server_settings_moderation_ip WHERE serverId = '0'",
-                );
-                expect(Boolean(stored.blockTor)).toBe(changed);
-                expect(info().moderation.ip.blockTor).toBe(changed);
+                await setSetting("blockTor", !original);
+                expect(await getServerSettingForServer("0", "blockTor")).toBe(!original);
+                expect(getSetting("blockTor")).toBe(!original);
                 expect(fs.readFileSync("./configs/config.json", "utf8")).toBe(configFile);
             } finally {
-                info().moderation.ip.blockTor = original;
-                await saveConfig(serverconfig);
+                await setSetting("blockTor", original);
             }
         });
     });
@@ -209,11 +169,12 @@ describe("getServerInfo", () => {
     test("members get the public server info", async () => {
         const res = await emit(socket, "getServerInfo", auth(USER));
 
-        expect(res.serverinfo.name).toBe(info().name);
-        expect(res.serverinfo.defaultChannel).toBe(info().defaultChannel);
-        expect(res.serverinfo.registration).toBe(info().registration.enabled);
-        expect(res.serverinfo.slots.limit).toBe(info().slots.limit);
-        expect(res.serverinfo.uploadFileTypes).toEqual(info().uploadFileTypes);
+        expect(res.serverinfo.name).toBe(getSetting("name"));
+        expect(res.serverinfo.defaultChannel).toBe(getSetting("defaultChannel"));
+        expect(res.serverinfo.registration).toBe(getSetting("registrationEnabled"));
+        expect(typeof res.serverinfo.registration).toBe("boolean");
+        expect(res.serverinfo.slots.limit).toBe(getSetting("slots"));
+        expect(res.serverinfo.uploadFileTypes).toEqual(getSetting("uploadFileTypes"));
         expect(typeof res.serverinfo.public_key).toBe("string");
     });
 
@@ -228,13 +189,27 @@ describe("getServerInfo", () => {
     test("server managers also get the management fields", async () => {
         const res = await emit(socket, "getServerInfo", auth(ADMIN));
 
-        expect(res.serverinfo.rateLimit).toBe(info().rateLimit);
-        expect(res.serverinfo.dropInterval).toBe(info().dropInterval);
-        expect(res.serverinfo.maxUploadStorage).toBe(maxUploadStorage());
-        expect(res.serverinfo.maxUploadStorageMb).toBe(maxUploadStorage());
-        expect(res.serverinfo.moderation).toEqual(info().moderation);
-        expect(res.serverinfo.registration).toEqual(info().registration);
-        expect(res.serverinfo.discovery).toEqual(info().discovery);
+        expect(res.serverinfo.rateLimit).toBe(getSetting("rateLimit"));
+        expect(res.serverinfo.dropInterval).toBe(getSetting("dropInterval"));
+        expect(res.serverinfo.maxUploadStorage).toBe(getSetting("maxUploadStorageMb"));
+        expect(res.serverinfo.maxUploadStorageMb).toBe(getSetting("maxUploadStorageMb"));
+        expect(res.serverinfo.moderation).toEqual({
+            ip: snapshot(ipKeys),
+            bans: snapshot(banKeys),
+            ratelimit: {
+                actions: {
+                    user_slowmode: getSetting("userSlowmode"),
+                    user_slowmode_duration: getSetting("userSlowmodeDuration"),
+                    ratelimit: getSetting("actionRateLimit")
+                },
+                record_history: getSetting("recordHistory")
+            }
+        });
+        expect(res.serverinfo.registration).toEqual({enabled: getSetting("registrationEnabled"), accessCodes: serverconfig.serverinfo.registration.accessCodes});
+        expect(res.serverinfo.discovery).toEqual({
+            enabled: getSetting("discoveryEnabled"), networkSyncing: getSetting("discoveryNetworkSyncing"),
+            defaultStatus: getSetting("discoveryDefaultStatus"), hosts: getSetting("discoveryHosts")
+        });
         expect("sql" in res.serverinfo).toBe(false);
     });
 
@@ -257,12 +232,12 @@ describe("saveServerInfo", () => {
         }));
 
         expect(res).toEqual({ error: null });
-        expect(info().name).toBe("Sec Integration Server");
-        expect(info().description).toBe("Sec integration description");
-        expect(info().instance.contact.email).toBe("sec@example.test");
-        expect(info().instance.contact.owner.name).toBe("Sec Owner");
-        expect(info().moderation.ratelimit.actions.user_slowmode).toBe(3);
-        expect(info().moderation.ratelimit.record_history).toBe("7 days");
+        expect(getSetting("name")).toBe("Sec Integration Server");
+        expect(getSetting("description")).toBe("Sec integration description");
+        expect(contact().email).toBe("sec@example.test");
+        expect(contact().owner.name).toBe("Sec Owner");
+        expect(getSetting("userSlowmode")).toBe(3);
+        expect(getSetting("recordHistory")).toBe("7 days");
 
         const publicInfo = await emit(socket, "getServerInfo", auth(USER));
         expect(publicInfo.serverinfo.name).toBe("Sec Integration Server");
@@ -271,13 +246,13 @@ describe("saveServerInfo", () => {
     });
 
     test("fields that are not sent stay untouched", async () => {
-        const before = structuredClone(info().instance.contact);
+        const before = structuredClone(contact());
         const res = await emit(socket, "saveServerInfo", auth(ADMIN, { serverinfo: { description: "Sec second description" } }));
 
         expect(res).toEqual({ error: null });
-        expect(info().description).toBe("Sec second description");
-        expect(info().name).toBe("Sec Integration Server");
-        expect(info().instance.contact).toEqual(before);
+        expect(getSetting("description")).toBe("Sec second description");
+        expect(getSetting("name")).toBe("Sec Integration Server");
+        expect(contact()).toEqual(before);
     });
 
     test("script tags are removed from the server name", async () => {
@@ -286,22 +261,22 @@ describe("saveServerInfo", () => {
         }));
 
         expect(res).toEqual({ error: null });
-        expect(String(info().name)).toContain("Sec");
-        expect(String(info().name).toLowerCase()).not.toContain("<script");
+        expect(String(getSetting("name"))).toContain("Sec");
+        expect(String(getSetting("name")).toLowerCase()).not.toContain("<script");
     });
 
     test("boolean strings are stored as booleans", async () => {
         const res = await emit(socket, "saveServerInfo", auth(ADMIN, { serverinfo: { registration: { enabled: "false" } } }));
 
         expect(res).toEqual({ error: null });
-        expect(info().registration.enabled).toBe(false);
+        expect(getSetting("registrationEnabled")).toBe(false);
 
         await emit(socket, "saveServerInfo", auth(ADMIN, { serverinfo: { registration: { enabled: "true" } } }));
-        expect(info().registration.enabled).toBe(true);
+        expect(getSetting("registrationEnabled")).toBe(true);
     });
 
     test("members without manageServer are rejected", async () => {
-        const before = structuredClone({ name: info().name, description: info().description, contact: info().instance.contact });
+        const before = structuredClone({ name: getSetting("name"), description: getSetting("description"), contact: contact() });
 
         for (const member of [USER, MOD]) {
             const res = await emit(socket, "saveServerInfo", auth(member, {
@@ -310,15 +285,15 @@ describe("saveServerInfo", () => {
             expect([member.name, typeof res?.error]).toEqual([member.name, "string"]);
         }
 
-        expect({ name: info().name, description: info().description, contact: info().instance.contact }).toEqual(before);
+        expect({ name: getSetting("name"), description: getSetting("description"), contact: contact() }).toEqual(before);
     });
 
     test("a wrong token gets no answer and changes nothing", async () => {
-        const before = info().name;
+        const before = getSetting("name");
         const res = await emit(socket, "saveServerInfo", { id: ADMIN.id, token: USER.token, serverinfo: { name: "Sec Hijacked" } }, 500);
 
         expect(res).toBe(NO_RESPONSE);
-        expect(info().name).toBe(before);
+        expect(getSetting("name")).toBe(before);
     });
 });
 
@@ -327,7 +302,7 @@ describe("updateServerName and updateServerDesc", () => {
         const res = await emit(socket, "updateServerName", auth(ADMIN, { value: "Sec Renamed Server" }));
 
         expect(res.type).toBe("success");
-        expect(info().name).toBe("Sec Renamed Server");
+        expect(getSetting("name")).toBe("Sec Renamed Server");
 
         const publicInfo = await emit(socket, "getServerInfo", auth(USER));
         expect(publicInfo.serverinfo.name).toBe("Sec Renamed Server");
@@ -338,14 +313,14 @@ describe("updateServerName and updateServerDesc", () => {
             const res = await emit(socket, "updateServerName", auth(member, { value: "Sec Hijacked" }));
             expect([member.name, res?.type]).toEqual([member.name, "error"]);
         }
-        expect(info().name).toBe("Sec Renamed Server");
+        expect(getSetting("name")).toBe("Sec Renamed Server");
     });
 
     test("administrators can change the description", async () => {
         const res = await emit(socket, "updateServerDesc", auth(ADMIN, { value: "Sec new description" }));
 
         expect(res.type).toBe("success");
-        expect(info().description).toBe("Sec new description");
+        expect(getSetting("description")).toBe("Sec new description");
 
         const publicInfo = await emit(socket, "getServerInfo", auth(USER));
         expect(publicInfo.serverinfo.description).toBe("Sec new description");
@@ -356,7 +331,7 @@ describe("updateServerName and updateServerDesc", () => {
             const res = await emit(socket, "updateServerDesc", auth(member, { value: "Sec Hijacked" }));
             expect([member.name, res?.type]).toEqual([member.name, "error"]);
         }
-        expect(info().description).toBe("Sec new description");
+        expect(getSetting("description")).toBe("Sec new description");
     });
 
     test("a wrong token gets no answer and changes nothing", async () => {
@@ -365,8 +340,8 @@ describe("updateServerName and updateServerDesc", () => {
 
         expect(name).toBe(NO_RESPONSE);
         expect(desc).toBe(NO_RESPONSE);
-        expect(info().name).toBe("Sec Renamed Server");
-        expect(info().description).toBe("Sec new description");
+        expect(getSetting("name")).toBe("Sec Renamed Server");
+        expect(getSetting("description")).toBe("Sec new description");
     });
 });
 
@@ -376,21 +351,21 @@ describe("saveMediaSettings", () => {
     };
 
     test("members without manageUploads are rejected", async () => {
-        const before = Object.fromEntries(MEDIA_KEYS.map(key => [key, info()[key]]));
+        const before = snapshot(mediaKeys);
 
         for (const member of [USER, MOD]) {
             const res = await emit(socket, "saveMediaSettings", auth(member, settings));
             expect([member.name, res?.type]).toEqual([member.name, "error"]);
         }
 
-        expect(Object.fromEntries(MEDIA_KEYS.map(key => [key, info()[key]]))).toEqual(before);
+        expect(snapshot(mediaKeys)).toEqual(before);
     });
 
     test("administrators can save the media settings", async () => {
         const res = await emit(socket, "saveMediaSettings", auth(ADMIN, settings));
 
         expect(res.type).toBe("success");
-        expect(info().maxUploadStorageMb).toBe(2048);
+        expect(getSetting("maxUploadStorageMb")).toBe(2048);
 
         const managed = await emit(socket, "getServerInfo", auth(ADMIN));
         expect(managed.serverinfo.maxUploadStorage).toBe(2048);
@@ -400,22 +375,22 @@ describe("saveMediaSettings", () => {
 
 describe("saveRateSettings", () => {
     test("members without manageRateSettings are rejected", async () => {
-        const before = [info().rateLimit, info().dropInterval];
+        const before = [getSetting("rateLimit"), getSetting("dropInterval")];
 
         for (const member of [USER, MOD]) {
             const res = await emit(socket, "saveRateSettings", auth(member, { newRateLimit: 1, newDropInterval: 1 }));
             expect([member.name, res?.type]).toEqual([member.name, "error"]);
         }
 
-        expect([info().rateLimit, info().dropInterval]).toEqual(before);
+        expect([getSetting("rateLimit"), getSetting("dropInterval")]).toEqual(before);
     });
 
     test("administrators can save the rate settings", async () => {
         const res = await emit(socket, "saveRateSettings", auth(ADMIN, { newRateLimit: 54321, newDropInterval: 7 }));
 
         expect(res.type).toBe("success");
-        expect(info().rateLimit).toBe(54321);
-        expect(info().dropInterval).toBe(7);
+        expect(getSetting("rateLimit")).toBe(54321);
+        expect(getSetting("dropInterval")).toBe(7);
 
         const managed = await emit(socket, "getServerInfo", auth(ADMIN));
         expect(managed.serverinfo.rateLimit).toBe(54321);
@@ -426,7 +401,7 @@ describe("saveRateSettings", () => {
 describe("IP info settings", () => {
     test("administrators can read the settings", async () => {
         const res = await emit(socket, "getIpInfoSettings", auth(ADMIN));
-        expect(res).toEqual({ ip: info().moderation.ip });
+        expect(res).toEqual({ ip: {...snapshot(ipKeys), apiKey: getSetting("ipSecApiKey")} });
     });
 
     test("members cannot read the settings", async () => {
@@ -437,28 +412,28 @@ describe("IP info settings", () => {
     });
 
     test("members cannot save the settings", async () => {
-        const before = structuredClone(info().moderation.ip);
+        const before = snapshot(ipKeys);
 
         for (const member of [USER, MOD]) {
             const res = await emit(socket, "saveIpInfoSettings", auth(member, { ip: { blockVPN: !before.blockVPN, blacklist: ["198.51.100.7"] } }));
             expect([member.name, typeof res?.error]).toEqual([member.name, "string"]);
         }
 
-        expect(info().moderation.ip).toEqual(before);
+        expect(snapshot(ipKeys)).toEqual(before);
     });
 
     test("administrators can save the settings", async () => {
-        const before = structuredClone(info().moderation.ip);
+        const before = snapshot(ipKeys);
         const res = await emit(socket, "saveIpInfoSettings", auth(ADMIN, {
             ip: { blockVPN: !before.blockVPN, blockedCountryCodes: ["XX"], blacklist: ["198.51.100.7"] }
         }), 3000);
 
         expect(res).toEqual({ error: null });
-        expect(info().moderation.ip.blockVPN).toBe(!before.blockVPN);
-        expect(info().moderation.ip.blockedCountryCodes).toEqual(["XX"]);
-        expect(info().moderation.ip.blacklist).toEqual(["198.51.100.7"]);
-        expect(info().moderation.ip.blockTor).toBe(before.blockTor);
-        expect(info().moderation.ip.urlWhitelist).toEqual(before.urlWhitelist);
+        expect(snapshot(ipKeys).blockVPN).toBe(!before.blockVPN);
+        expect(snapshot(ipKeys).blockedCountryCodes).toEqual(["XX"]);
+        expect(snapshot(ipKeys).blacklist).toEqual(["198.51.100.7"]);
+        expect(snapshot(ipKeys).blockTor).toBe(before.blockTor);
+        expect(snapshot(ipKeys).urlWhitelist).toEqual(before.urlWhitelist);
 
         const read = await emit(socket, "getIpInfoSettings", auth(ADMIN));
         expect(read.ip.blockedCountryCodes).toEqual(["XX"]);
@@ -466,7 +441,7 @@ describe("IP info settings", () => {
 
         const restored = await emit(socket, "saveIpInfoSettings", auth(ADMIN, { ip: before }), 3000);
         expect(restored).toEqual({ error: null });
-        expect(info().moderation.ip).toEqual(before);
+        expect(snapshot(ipKeys)).toEqual(before);
     });
 
     test("a wrong token gets no answer", async () => {
@@ -475,42 +450,42 @@ describe("IP info settings", () => {
 
         expect(read).toBe(NO_RESPONSE);
         expect(write).toBe(NO_RESPONSE);
-        expect(info().moderation.ip.blacklist).not.toContain("198.51.100.8");
+        expect(snapshot(ipKeys).blacklist).not.toContain("198.51.100.8");
     });
 });
 
 describe("updateRegistration", () => {
     test("members without manageServer are rejected", async () => {
-        const before = info().registration.enabled;
+        const before = getSetting("registrationEnabled");
 
         for (const member of [USER, MOD]) {
             const res = await emit(socket, "updateRegistration", auth(member, { enabled: !before }));
             expect([member.name, typeof res?.error]).toEqual([member.name, "string"]);
         }
 
-        expect(info().registration.enabled).toBe(before);
+        expect(getSetting("registrationEnabled")).toBe(before);
     });
 
     test("administrators can disable and enable the registration", async () => {
         socket.emit("updateRegistration", auth(ADMIN, { enabled: false }), () => {});
-        expect(await waitUntil(() => info().registration.enabled === false)).toBe(true);
+        expect(await waitUntil(() => getSetting("registrationEnabled") === false)).toBe(true);
 
         const closed = await emit(socket, "getServerInfo", auth(USER));
         expect(closed.serverinfo.registration).toBe(false);
 
         socket.emit("updateRegistration", auth(ADMIN, { enabled: true }), () => {});
-        expect(await waitUntil(() => info().registration.enabled === true)).toBe(true);
+        expect(await waitUntil(() => getSetting("registrationEnabled") === true)).toBe(true);
 
         const open = await emit(socket, "getServerInfo", auth(USER));
         expect(open.serverinfo.registration).toBe(true);
     });
 
     test("a wrong token changes nothing", async () => {
-        const before = info().registration.enabled;
+        const before = getSetting("registrationEnabled");
         const res = await emit(socket, "updateRegistration", { id: ADMIN.id, token: USER.token, enabled: !before }, 500);
 
         expect(res).toBe(NO_RESPONSE);
-        expect(info().registration.enabled).toBe(before);
+        expect(getSetting("registrationEnabled")).toBe(before);
     });
 });
 

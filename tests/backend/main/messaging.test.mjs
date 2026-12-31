@@ -111,7 +111,7 @@ mock.module("../../../modules/functions/ban-system/helpers.mjs", () => ({
 
 // Import the handler AFTER mocks
 const { default: DateTools } = await import("@hackthedev/datetools");
-const { serverconfig } = await import("../../../modules/functions/init/config.mjs");
+const { getSetting } = await import("../../../modules/functions/servers.mjs");
 const { clientSocket } = await import("../../test-client.mjs");
 
 describe("Server Chat", () => {
@@ -217,7 +217,7 @@ describe("Server Chat", () => {
         const res = await new Promise(resolve => clientSocket.emit("messageSend", payload, resolve));
 
         // here we need to do some calc shit like the server does so the expectedTimestamp etc will match
-        let diff = DateTools.getDateFromOffset(serverconfig.serverinfo.moderation.ratelimit.actions.user_slowmode_duration, new Date(getMemberLatestMessageTimestamp)).getTime() - getMemberLatestMessageTimestamp;
+        let diff = DateTools.getDateFromOffset(getSetting("userSlowmodeDuration"), new Date(getMemberLatestMessageTimestamp)).getTime() - getMemberLatestMessageTimestamp;
         let expectedTimestamp = getMemberLatestMessageTimestamp + diff;
 
         expect(res.error).not.toBeNull();

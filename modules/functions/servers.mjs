@@ -31,77 +31,113 @@ const defaultUploadFileTypes = {
 };
 
 const settingsDefinition = {
-    name: {type: "text", default: "DCTS Server", column: "name"},
-    description: {type: "text", default: "", column: "description"},
-    setup: {type: "number", default: 0, column: "setup"},
-    bannerUrl: {type: "text", default: null, column: "banner_url"},
-    icon: {type: "text", default: null, column: "icon"},
-    about: {type: "text", default: null, column: "about"},
-    homeTitle: {type: "text", default: null, column: "homeTitle"},
-    homeSubtitle: {type: "text", default: null, column: "homeSubtitle"},
-    port: {type: "number", default: 2052, column: "port"},
-    url: {type: "text", default: "localhost", column: "url"},
-    maxUploadStorageMb: {type: "number", default: 1024, column: "maxUploadStorageMb"},
-    messengerDefaultFileUploadLimitMB: {type: "number", default: 10, column: "messengerDefaultFileUploadLimitMB"},
-    maxDmParticipants: {type: "number", default: 10, column: "maxDmParticipants"},
-    slots: {type: "number", default: 100, column: "slots"},
-    reserved: {type: "number", default: 4, column: "reserved"},
-    slotsIpWhitelist: {type: "json", default: [], column: "slotsIpWhitelist"},
-    powDifficulty: {type: "number", default: 4, column: "pow_difficulty"},
-    registrationEnabled: {type: "boolean", default: true, column: "registration_enabled"},
-    maxLoginAttempts: {type: "number", default: 5, column: "maxLoginAttempts"},
-    defaultChannel: {type: "text", default: "0", column: "defaultChannel"},
-    countryCode: {type: "text", default: null, column: "countryCode"},
-    messageLoadLimit: {type: "number", default: 50, column: "messageLoadLimit"},
-    reportsEnabled: {type: "boolean", default: true, column: "reportsEnabled"},
-    uploadFileTypes: {type: "json", default: {}, column: "uploadFileTypes"},
-    rateLimit: {type: "number", default: 512, column: "rateLimit"},
-    dropInterval: {type: "number", default: 5, column: "dropInterval"},
-    defaultTheme: {type: "text", default: "default", column: "defaultTheme"},
-    showMemberCountryCodes: {type: "boolean", default: true, column: "showMemberCountryCodes"},
-    inactiveMemberIgnoreTimeout: {type: "text", default: "30 days", column: "inactiveMemberIgnoreTimeout"},
-    welcomeMessageEnabled: {type: "boolean", default: true, column: "welcomeMessageEnabled"},
-    welcomeMessageText: {type: "text", default: defaultWelcomeMessage, column: "welcomeMessageText"},
+    name: {type: "text", default: "DCTS Server", column: "name", alias: "serverinfo.name", maxLength: 120},
+    description: {type: "text", default: "", column: "description", alias: "serverinfo.description"},
+    setup: {type: "number", default: 0, column: "setup", alias: "serverinfo.setup", max: 1},
+    bannerUrl: {type: "text", default: null, column: "banner_url", alias: ["banner", "serverinfo.banner"], maxLength: 100_000},
+    icon: {type: "text", default: null, column: "icon", alias: "serverinfo.icon", maxLength: 100_000},
+    about: {type: "text", default: null, column: "about", alias: "serverinfo.about", html: true, maxLength: 100_000},
+    homeTitle: {type: "text", default: null, column: "homeTitle", alias: "serverinfo.home.title"},
+    homeSubtitle: {type: "text", default: null, column: "homeSubtitle", alias: "serverinfo.home.subtitle"},
+    port: {type: "number", default: 2052, column: "port", alias: "serverinfo.port", min: 1, max: 65535},
+    webPort: {type: "number", default: 2052, column: "webPort", alias: "serverinfo.webPort", min: 1, max: 65535},
+    url: {type: "text", default: "localhost", column: "url", alias: ["serverinfo.url", "serverinfo.app.url.dcts"]},
+    maxUploadStorageMb: {type: "number", default: 1024, column: "maxUploadStorageMb", alias: ["maxUploadStorage", "serverinfo.maxUploadStorage", "serverinfo.maxUploadStorageMb"]},
+    messengerDefaultFileUploadLimitMB: {type: "number", default: 10, column: "messengerDefaultFileUploadLimitMB", alias: "serverinfo.messenger.defaultFileUploadLimit"},
+    maxDmParticipants: {type: "number", default: 10, column: "maxDmParticipants", alias: "serverinfo.dms.maxParticipants"},
+    slots: {type: "number", default: 100, column: "slots", alias: "serverinfo.slots.limit"},
+    reserved: {type: "number", default: 4, column: "reserved", alias: "serverinfo.slots.reserved"},
+    slotsIpWhitelist: {type: "json", default: [], column: "slotsIpWhitelist", alias: "serverinfo.slots.ipWhitelist", initial: ["::1", "::ffff:127.0.0.1"]},
+    powDifficulty: {type: "number", default: 4, column: "pow_difficulty", alias: ["powDifficulty", "serverinfo.pow.difficulty"], max: 12},
+    registrationEnabled: {type: "boolean", default: true, column: "registration_enabled", alias: ["registrationEnabled", "serverinfo.registration.enabled"]},
+    maxLoginAttempts: {type: "number", default: 5, column: "maxLoginAttempts", alias: "serverinfo.login.maxLoginAttempts"},
+    defaultChannel: {type: "text", default: "0", column: "defaultChannel", alias: "serverinfo.defaultChannel"},
+    countryCode: {type: "text", default: null, column: "countryCode", alias: "serverinfo.countryCode", maxLength: 3},
+    messageLoadLimit: {type: "number", default: 50, column: "messageLoadLimit", alias: "serverinfo.messageLoadLimit"},
+    reportsEnabled: {type: "boolean", default: true, column: "reportsEnabled", alias: "serverinfo.reports.enabled"},
+    uploadFileTypes: {type: "json", default: {}, column: "uploadFileTypes", alias: "serverinfo.uploadFileTypes", initial: defaultUploadFileTypes},
+    rateLimit: {type: "number", default: 512, column: "rateLimit", alias: "serverinfo.rateLimit"},
+    dropInterval: {type: "number", default: 5, column: "dropInterval", alias: "serverinfo.dropInterval"},
+    defaultTheme: {type: "text", default: "default", column: "defaultTheme", alias: "serverinfo.defaultTheme"},
+    showMemberCountryCodes: {type: "boolean", default: true, column: "showMemberCountryCodes", alias: "serverinfo.system.members.allowCountryCode"},
+    inactiveMemberIgnoreTimeout: {type: "text", default: "30 days", column: "inactiveMemberIgnoreTimeout", alias: "serverinfo.system.members.ignoreTimeout", maxLength: 255},
+    welcomeMessageEnabled: {type: "boolean", default: true, column: "welcomeMessageEnabled", alias: "serverinfo.system.welcome.enabled"},
+    welcomeMessageText: {type: "text", default: defaultWelcomeMessage, column: "welcomeMessageText", alias: "serverinfo.system.welcome.message", html: true, maxLength: 20_000},
 
-    urlWhitelist: {type: "json", default: []},
-    companyDomainWhitelist: {type: "json", default: []},
-    blacklist: {type: "json", default: []},
-    whitelist: {type: "json", default: []},
-    blockedCountryCodes: {type: "json", default: []},
-    blockDataCenter: {type: "boolean", default: true},
+    urlWhitelist: {type: "json", default: [], alias: "moderation.ip.urlWhitelist"},
+    companyDomainWhitelist: {type: "json", default: [], alias: "moderation.ip.companyDomainWhitelist"},
+    blacklist: {type: "json", default: [], alias: "moderation.ip.blacklist"},
+    whitelist: {type: "json", default: [], alias: "moderation.ip.whitelist"},
+    blockedCountryCodes: {type: "json", default: [], alias: "moderation.ip.blockedCountryCodes"},
+    blockDataCenter: {type: "boolean", default: true, alias: "moderation.ip.blockDataCenter"},
     ipSecApiKey: {type: "text", default: null},
-    blockSatelite: {type: "boolean", default: true},
-    blockCrawler: {type: "boolean", default: true},
-    blockBogon: {type: "boolean", default: true},
-    blockProxy: {type: "boolean", default: true},
-    blockVPN: {type: "boolean", default: true},
-    blockTor: {type: "boolean", default: true},
-    blockAbuser: {type: "boolean", default: true},
+    blockSatelite: {type: "boolean", default: true, alias: "moderation.ip.blockSatelite"},
+    blockCrawler: {type: "boolean", default: true, alias: "moderation.ip.blockCrawler"},
+    blockBogon: {type: "boolean", default: true, alias: "moderation.ip.blockBogon"},
+    blockProxy: {type: "boolean", default: true, alias: "moderation.ip.blockProxy"},
+    blockVPN: {type: "boolean", default: true, alias: "moderation.ip.blockVPN"},
+    blockTor: {type: "boolean", default: true, alias: "moderation.ip.blockTor"},
+    blockAbuser: {type: "boolean", default: true, alias: "moderation.ip.blockAbuser"},
 
-    userSlowmode: {type: "number", default: 0},
-    userSlowmodeDuration: {type: "text", default: "2 minutes"},
-    actionRateLimit: {type: "number", default: 0},
-    recordHistory: {type: "text", default: "14 days"},
+    userSlowmode: {type: "number", default: 0, alias: "moderation.ratelimit.actions.user_slowmode"},
+    userSlowmodeDuration: {type: "text", default: "2 minutes", alias: "moderation.ratelimit.actions.user_slowmode_duration"},
+    actionRateLimit: {type: "number", default: 0, alias: "moderation.ratelimit.actions.ratelimit"},
+    recordHistory: {type: "text", default: "14 days", alias: "moderation.ratelimit.record_history"},
 
-    allowXSSTesting: {type: "boolean", default: false},
-    displayName: {type: "text", default: "BANNED"},
-    displayMessageNotice: {type: "text", default: '<span class="content-hidden">[ Content hidden ]</span>'},
-    ipBanDuration: {type: "text", default: "10 minutes"},
-    memberListHideBanned: {type: "boolean", default: true},
+    allowXSSTesting: {type: "boolean", default: false, alias: "moderation.bans.allowXSSTesting"},
+    displayName: {type: "text", default: "BANNED", alias: "moderation.bans.displayName"},
+    displayMessageNotice: {type: "text", default: '<span class="content-hidden">[ Content hidden ]</span>', alias: "moderation.bans.displayMessageNotice", html: true},
+    ipBanDuration: {type: "text", default: "10 minutes", alias: "moderation.bans.ipBanDuration"},
+    memberListHideBanned: {type: "boolean", default: true, alias: "moderation.bans.memberListHideBanned"},
 
-    contactEmail: {type: "text", default: null},
-    contactWebsite: {type: "text", default: null},
-    contactReddit: {type: "text", default: null},
-    contactDiscord: {type: "text", default: null},
-    contactGithub: {type: "text", default: null},
-    contactSignal: {type: "text", default: null},
-    contactOwner: {type: "json", default: {name: ""}},
+    contactEmail: {type: "text", default: null, alias: "instance.contact.email"},
+    contactWebsite: {type: "text", default: null, alias: "instance.contact.website"},
+    contactReddit: {type: "text", default: null, alias: "instance.contact.reddit"},
+    contactDiscord: {type: "text", default: null, alias: "instance.contact.discord"},
+    contactGithub: {type: "text", default: null, alias: "instance.contact.github"},
+    contactSignal: {type: "text", default: null, alias: "instance.contact.signal"},
+    contactOwner: {type: "json", default: {name: ""}, alias: "instance.contact.owner"},
 
-    discoveryEnabled: {type: "boolean", default: true},
-    discoveryNetworkSyncing: {type: "boolean", default: true},
-    discoveryDefaultStatus: {type: "text", default: "verified"},
-    discoveryHosts: {type: "json", default: []},
+    discoveryEnabled: {type: "boolean", default: true, alias: "discovery.enabled"},
+    discoveryNetworkSyncing: {type: "boolean", default: true, alias: "discovery.networkSyncing"},
+    discoveryDefaultStatus: {type: "text", default: "verified", alias: "discovery.defaultStatus", maxLength: 255},
+    discoveryHosts: {type: "json", default: [], alias: "discovery.hosts"},
 };
+
+// Only settings with an alias are editable through the management API.
+const managementSettings = new Map();
+for (const [key, definition] of Object.entries(settingsDefinition)) {
+    if (!definition.alias) continue;
+
+    const setting = {key, ...definition};
+    if (definition.column) managementSettings.set(definition.column, setting);
+    for (const alias of [definition.alias].flat()) managementSettings.set(alias, setting);
+}
+
+export function getManagementSetting(name) {
+    return managementSettings.get(name);
+}
+
+function resolveSettingKey(name) {
+    const path = name.replace(/^serverinfo\./, "");
+    return managementSettings.get(path)?.key ?? managementSettings.get("serverinfo." + path)?.key ?? path;
+}
+
+export async function getManagementServerSettings(serverId) {
+    const settings = await getServerSettings(serverId);
+    if (!settings) return null;
+
+    // Existing clients read both the flat keys and the nested paths.
+    for (const [alias, {key, column, type}] of managementSettings) {
+        if (column) continue;
+        const parts = alias.split(".");
+        const leaf = parts.pop();
+        let target = settings;
+        for (const part of parts) target = target[part] ??= {};
+        target[leaf] = type === "boolean" ? Number(settings[key]) : settings[key];
+    }
+    return settings;
+}
 
 function encodeSettingValue(value) {
     return JSON.stringify(value);
@@ -359,40 +395,21 @@ export async function createServer(serverId = "0", data = {}) {
     }
 
     const numericId = Number(id);
-    const defaultPort = Number.isFinite(numericId) ? 2052 + numericId : 2052;
-    const values = {
-        name: data.name ?? "DCTS Server",
-        description: data.description ?? "",
-        setup: Number(data.setup ?? 0),
-        banner_url: data.banner_url ?? null,
-        icon: data.icon ?? null,
-        about: data.about ?? null,
-        homeTitle: data.homeTitle ?? data.name ?? null,
-        homeSubtitle: data.homeSubtitle ?? null,
-        port: Number(data.port ?? defaultPort),
-        url: data.url ?? "localhost",
-        maxUploadStorageMb: Number(data.maxUploadStorageMb ?? data.maxUploadStorage ?? 1024),
-        messengerDefaultFileUploadLimitMB: Number(data.messengerDefaultFileUploadLimitMB ?? 10),
-        maxDmParticipants: Number(data.maxDmParticipants ?? 10),
-        slots: Number(data.slots ?? 100),
-        reserved: Number(data.reserved ?? 4),
-        slotsIpWhitelist: JSON.stringify(data.slotsIpWhitelist ?? ["::1", "::ffff:127.0.0.1"]),
-        pow_difficulty: Number(data.pow_difficulty ?? data.powDifficulty ?? 4),
-        registration_enabled: data.registration_enabled ?? data.registrationEnabled ?? 1,
-        maxLoginAttempts: Number(data.maxLoginAttempts ?? 5),
-        defaultChannel: String(data.defaultChannel ?? "0"),
-        countryCode: data.countryCode ?? null,
-        messageLoadLimit: Number(data.messageLoadLimit ?? 50),
-        reportsEnabled: data.reportsEnabled ?? 1,
-        uploadFileTypes: JSON.stringify(data.uploadFileTypes ?? defaultUploadFileTypes),
-        rateLimit: Number(data.rateLimit ?? 512),
-        dropInterval: Number(data.dropInterval ?? 5),
-        defaultTheme: data.defaultTheme ?? "default",
-        showMemberCountryCodes: data.showMemberCountryCodes ?? 1,
-        inactiveMemberIgnoreTimeout: data.inactiveMemberIgnoreTimeout ?? "30 days",
-        welcomeMessageEnabled: data.welcomeMessageEnabled ?? 1,
-        welcomeMessageText: data.welcomeMessageText ?? defaultWelcomeMessage,
-    };
+    const values = {};
+    for (const [key, definition] of Object.entries(settingsDefinition)) {
+        const {column, type} = definition;
+        if (!column) continue;
+
+        let value = data[column] ?? data[key];
+        if (key === "port" && Number.isFinite(numericId)) value ??= definition.default + numericId;
+        if (key === "homeTitle") value ??= data.name;
+        if (value == null && definition.alias) {
+            for (const alias of [definition.alias].flat()) value ??= data[alias];
+        }
+        value ??= definition.initial ?? definition.default;
+        if (key === "defaultChannel") value = String(value);
+        values[column] = toDatabaseValue(value, type);
+    }
 
     const columns = Object.keys(values);
     await queryDatabase(
@@ -431,6 +448,7 @@ export async function getServerSettings(serverId = getActiveServerId()) {
 }
 
 export async function getServerSettingForServer(serverId, setting, fallback = undefined) {
+    setting = resolveSettingKey(setting);
     const id = normalizeServerId(serverId);
     if (setting === "id") return id;
 
@@ -467,10 +485,14 @@ export async function getServerSettingForServer(serverId, setting, fallback = un
 }
 
 export async function getServerSetting(setting, fallback = undefined) {
-    return await getServerSettingForServer(getActiveServerId(), setting, fallback);
+    const key = resolveSettingKey(setting);
+    const value = await getServerSettingForServer(getActiveServerId(), key, fallback);
+    activeSettings[key] = value;
+    return value;
 }
 
 export async function setServerSettingForServer(serverId, setting, value) {
+    setting = resolveSettingKey(setting);
     const id = normalizeServerId(serverId);
     const definition = settingsDefinition[setting];
     if (!definition) throw new Error(`Unknown server setting: ${setting}`);
@@ -491,7 +513,10 @@ export async function setServerSettingForServer(serverId, setting, value) {
 }
 
 export async function setServerSetting(setting, value) {
-    return await setServerSettingForServer(getActiveServerId(), setting, value);
+    const key = resolveSettingKey(setting);
+    const settings = await setServerSettingForServer(getActiveServerId(), key, value);
+    activeSettings[key] = settings[key];
+    return settings;
 }
 
 let activeSettings = {};

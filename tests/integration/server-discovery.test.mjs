@@ -1,6 +1,6 @@
+import { getSetting, setSetting } from "../../modules/functions/servers.mjs";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import net from "net";
-import { serverconfig } from "../../modules/functions/init/config.mjs";
 import { queryDatabase } from "../../modules/functions/mysql/mysql.mjs";
 import {
     ADMIN, MOD, USER,
@@ -8,9 +8,9 @@ import {
 } from "../security/helpers.mjs";
 import { request, sleep, waitUntil } from "./server-helpers.mjs";
 
-const VERIFIED = "sec-verified.dcts-test.invalid";
-const PENDING = "sec-pending.dcts-test.invalid";
-const BLOCKED = "sec-blocked.dcts-test.invalid";
+const verifiedAddress = "sec-verified.dcts-test.invalid";
+const pendingAddress = "sec-pending.dcts-test.invalid";
+const blockedAddress = "sec-blocked.dcts-test.invalid";
 
 let socket;
 let listener;
@@ -19,7 +19,7 @@ let connections = 0;
 let saved;
 
 function discovery() {
-    return serverconfig.serverinfo.discovery;
+    return { enabled: getSetting("discoveryEnabled"), hosts: getSetting("discoveryHosts") };
 }
 
 async function status(address) {
@@ -38,7 +38,7 @@ beforeAll(async () => {
     seedFixtures();
     socket = await openSocket();
 
-    saved = { enabled: discovery().enabled, hosts: discovery().hosts, hasHosts: "hosts" in discovery() };
+    saved = discovery();
 
     listener = net.createServer(connection => {
         connections += 1;
@@ -51,14 +51,13 @@ beforeAll(async () => {
     await cleanup();
     await queryDatabase(
         `INSERT INTO network_servers (address, status) VALUES (?, ?), (?, ?), (?, ?)`,
-        [VERIFIED, "verified", PENDING, "pending", BLOCKED, "blocked"]
+        [verifiedAddress, "verified", pendingAddress, "pending", blockedAddress, "blocked"]
     );
 });
 
 afterAll(async () => {
-    discovery().enabled = saved.enabled;
-    if (saved.hasHosts) discovery().hosts = saved.hosts;
-    else delete discovery().hosts;
+    await setSetting("discoveryEnabled", saved.enabled);
+    await setSetting("discoveryHosts", saved.hosts);
 
     await cleanup();
     await new Promise(resolve => listener.close(resolve));
@@ -67,20 +66,20 @@ afterAll(async () => {
 
 describe("GET /discover", () => {
     test("returns the public server info while discovery is enabled", async () => {
-        discovery().enabled = true;
+        await setSetting("discoveryEnabled", true);
         const res = await request("/discover");
         const body = await res.json();
 
         expect(res.status).toBe(200);
         expect(res.headers.get("cache-control")).toBe("no-store");
-        expect(body.serverinfo.name).toBe(serverconfig.serverinfo.name);
-        expect(body.serverinfo.registration).toBe(serverconfig.serverinfo.registration.enabled);
-        expect(body.serverinfo.slots.limit).toBe(serverconfig.serverinfo.slots.limit);
+        expect(body.serverinfo.name).toBe(getSetting("name"));
+        expect(body.serverinfo.registration).toBe(getSetting("registrationEnabled"));
+        expect(body.serverinfo.slots.limit).toBe(getSetting("slots"));
         expect(typeof body.serverinfo.version).toBe("string");
     });
 
     test("does not expose the management settings", async () => {
-        discovery().enabled = true;
+        await setSetting("discoveryEnabled", true);
         const body = await (await request("/discover")).json();
 
         for (const key of ["sql", "livekit", "moderation", "rateLimit", "login", "discovery", "maxUploadStorage"]) {
@@ -90,41 +89,41 @@ describe("GET /discover", () => {
     });
 
     test("returns an error while discovery is disabled", async () => {
-        discovery().enabled = false;
+        await setSetting("discoveryEnabled", false);
         try {
             const body = await (await request("/discover")).json();
 
             expect(typeof body.error).toBe("string");
             expect(body.serverinfo).toBeUndefined();
         } finally {
-            discovery().enabled = true;
+            await setSetting("discoveryEnabled", true);
         }
     });
 });
 
 describe("GET /servers", () => {
     test("lists verified servers only", async () => {
-        discovery().enabled = true;
+        await setSetting("discoveryEnabled", true);
         const res = await request("/servers");
         const body = await res.json();
         const addresses = body.servers.map(server => server.address);
 
         expect(res.status).toBe(200);
-        expect(addresses).toContain(VERIFIED);
-        expect(addresses).not.toContain(PENDING);
-        expect(addresses).not.toContain(BLOCKED);
-        expect(Object.keys(body.servers.find(server => server.address === VERIFIED))).toEqual(["address"]);
+        expect(addresses).toContain(verifiedAddress);
+        expect(addresses).not.toContain(pendingAddress);
+        expect(addresses).not.toContain(blockedAddress);
+        expect(Object.keys(body.servers.find(server => server.address === verifiedAddress))).toEqual(["address"]);
     });
 
     test("returns an error while discovery is disabled", async () => {
-        discovery().enabled = false;
+        await setSetting("discoveryEnabled", false);
         try {
             const body = await (await request("/servers")).json();
 
             expect(typeof body.error).toBe("string");
             expect(body.servers).toBeUndefined();
         } finally {
-            discovery().enabled = true;
+            await setSetting("discoveryEnabled", true);
         }
     });
 });
@@ -174,6 +173,22 @@ describe("updateDiscovery", () => {
         expect(discovery()).toEqual(before);
     });
 
+    test("invalid discovery settings leave both values unchanged", async () => {
+        const before = discovery();
+        for (const payload of [{enabled: "false"}, {enabled: !before.enabled, hosts: [null]}]) {
+            const res = await emit(socket, "updateDiscovery", auth(ADMIN, payload));
+            expect(typeof res.error).toBe("string");
+            expect(discovery()).toEqual(before);
+        }
+    });
+
+    test("omitting hosts preserves the saved list", async () => {
+        const before = discovery();
+        const res = await emit(socket, "updateDiscovery", auth(ADMIN, {enabled: !before.enabled}));
+        expect(res.type).toBe("success");
+        expect(discovery()).toEqual({enabled: !before.enabled, hosts: before.hosts});
+    });
+
     test("server managers can disable discovery", async () => {
         const res = await emit(socket, "updateDiscovery", auth(ADMIN, { enabled: false, hosts: ["sec-host.dcts-test.invalid"] }));
 
@@ -195,7 +210,7 @@ describe("updateDiscovery", () => {
         expect(discovery().hosts).toEqual([]);
 
         const discover = await (await request("/discover")).json();
-        expect(discover.serverinfo.name).toBe(serverconfig.serverinfo.name);
+        expect(discover.serverinfo.name).toBe(getSetting("name"));
     });
 });
 
@@ -205,9 +220,9 @@ describe("Network servers", () => {
 
         expect(res.error).toBeNull();
         const byAddress = Object.fromEntries(res.servers.map(server => [server.address, server.status]));
-        expect(byAddress[VERIFIED]).toBe("verified");
-        expect(byAddress[PENDING]).toBe("pending");
-        expect(byAddress[BLOCKED]).toBe("blocked");
+        expect(byAddress[verifiedAddress]).toBe("verified");
+        expect(byAddress[pendingAddress]).toBe("pending");
+        expect(byAddress[blockedAddress]).toBe("blocked");
     });
 
     test("members cannot list the network servers", async () => {
@@ -224,50 +239,50 @@ describe("Network servers", () => {
 
     test("changing the status validates the request", async () => {
         const noAddress = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { status: "blocked" }), 3000);
-        const noStatus = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: PENDING }), 3000);
-        const badStatus = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: PENDING, status: "trusted" }), 3000);
+        const noStatus = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: pendingAddress }), 3000);
+        const badStatus = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: pendingAddress, status: "trusted" }), 3000);
 
         expect(typeof noAddress.error).toBe("string");
         expect(typeof noStatus.error).toBe("string");
         expect(typeof badStatus.error).toBe("string");
 
         await sleep(100);
-        expect(await status(PENDING)).toBe("pending");
+        expect(await status(pendingAddress)).toBe("pending");
     });
 
     test("members cannot change the status of a server", async () => {
         for (const member of [USER, MOD]) {
-            const res = await emit(socket, "changeNetworkServerStatus", auth(member, { address: PENDING, status: "verified" }), 3000);
+            const res = await emit(socket, "changeNetworkServerStatus", auth(member, { address: pendingAddress, status: "verified" }), 3000);
             expect([member.name, typeof res?.error]).toEqual([member.name, "string"]);
         }
 
-        socket.emit("changeNetworkServerStatus", { id: ADMIN.id, token: USER.token, address: PENDING, status: "verified" }, () => {});
+        socket.emit("changeNetworkServerStatus", { id: ADMIN.id, token: USER.token, address: pendingAddress, status: "verified" }, () => {});
 
         await sleep(300);
-        expect(await status(PENDING)).toBe("pending");
+        expect(await status(pendingAddress)).toBe("pending");
     });
 
     test("managers can verify a pending server", async () => {
-        const res = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: PENDING, status: "verified" }), 3000);
+        const res = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: pendingAddress, status: "verified" }), 3000);
 
         expect(res).toEqual({ error: null });
-        expect(await waitUntil(async () => await status(PENDING) === "verified")).toBe(true);
+        expect(await waitUntil(async () => await status(pendingAddress) === "verified")).toBe(true);
 
         const body = await (await request("/servers")).json();
-        expect(body.servers.map(server => server.address)).toContain(PENDING);
+        expect(body.servers.map(server => server.address)).toContain(pendingAddress);
     });
 
     test("managers can block a server", async () => {
-        const res = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: VERIFIED, status: "blocked" }), 3000);
+        const res = await emit(socket, "changeNetworkServerStatus", auth(ADMIN, { address: verifiedAddress, status: "blocked" }), 3000);
 
         expect(res).toEqual({ error: null });
-        expect(await waitUntil(async () => await status(VERIFIED) === "blocked")).toBe(true);
-        expect(await status(BLOCKED)).toBe("blocked");
+        expect(await waitUntil(async () => await status(verifiedAddress) === "blocked")).toBe(true);
+        expect(await status(blockedAddress)).toBe("blocked");
 
         const body = await (await request("/servers")).json();
-        expect(body.servers.map(server => server.address)).not.toContain(VERIFIED);
+        expect(body.servers.map(server => server.address)).not.toContain(verifiedAddress);
 
         const list = await emit(socket, "getNetworkServers", auth(ADMIN), 3000);
-        expect(list.servers.find(server => server.address === VERIFIED).status).toBe("blocked");
+        expect(list.servers.find(server => server.address === verifiedAddress).status).toBe("blocked");
     });
 });

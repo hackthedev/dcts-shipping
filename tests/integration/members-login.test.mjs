@@ -1,3 +1,4 @@
+import { getSetting, setSetting } from "../../modules/functions/servers.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { loginAttempts, usersocket } from "../../index.mjs";
 import { getSocketIp } from "../../modules/functions/chat/main.mjs";
@@ -11,10 +12,10 @@ import {
 } from "../security/helpers.mjs";
 import { POW, connectAs, until, waitForDisconnect } from "./members-helpers.mjs";
 
-const LOGIN_PREFIX = "members_login_";
-const PASSWORD = "members-test-password";
-const ACCESS_CODE = "members-test-code";
-const BANNED_TEXT = "You've been temporarily banned. Please try again later";
+const loginPrefix = "members_login_";
+const testPassword = "members-test-password";
+const accessCode = "members-test-code";
+const bannedText = "You've been temporarily banned. Please try again later";
 
 let socket;
 let observer;
@@ -29,7 +30,7 @@ function newId() {
 }
 
 function registration(loginName, extra = {}) {
-    return { id: newId(), name: "Members New", loginName: LOGIN_PREFIX + loginName, password: PASSWORD, onboarding: true, pow: { ...POW }, ...extra };
+    return { id: newId(), name: "Members New", loginName: loginPrefix + loginName, password: testPassword, onboarding: true, pow: { ...POW }, ...extra };
 }
 
 function serverSocket(client) {
@@ -38,7 +39,7 @@ function serverSocket(client) {
 
 function createdIds() {
     return Object.values(serverconfig.servermembers)
-        .filter(member => String(member?.loginName).startsWith(LOGIN_PREFIX))
+        .filter(member => String(member?.loginName).startsWith(loginPrefix))
         .map(member => member.id);
 }
 
@@ -48,10 +49,10 @@ async function storedRow(id) {
 
 beforeAll(async () => {
     seedFixtures();
-    savedRegistration = serverconfig.serverinfo.registration.enabled;
-    savedWelcome = serverconfig.serverinfo.system.welcome.enabled;
-    savedMaxLoginAttempts = serverconfig.serverinfo.login.maxLoginAttempts;
-    serverconfig.serverinfo.system.welcome.enabled = false;
+    savedRegistration = getSetting("registrationEnabled");
+    savedWelcome = getSetting("welcomeMessageEnabled");
+    savedMaxLoginAttempts = getSetting("maxLoginAttempts");
+    await setSetting("welcomeMessageEnabled", false);
 
     socket = await openSocket();
     observer = await openSocket();
@@ -64,10 +65,10 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
-    serverconfig.serverinfo.registration.enabled = savedRegistration;
-    serverconfig.serverinfo.system.welcome.enabled = savedWelcome;
-    serverconfig.serverinfo.login.maxLoginAttempts = savedMaxLoginAttempts;
-    delete serverconfig.serverinfo.registration.accessCodes[ACCESS_CODE];
+    await setSetting("registrationEnabled", savedRegistration);
+    await setSetting("welcomeMessageEnabled", savedWelcome);
+    await setSetting("maxLoginAttempts", savedMaxLoginAttempts);
+    delete serverconfig.serverinfo.registration.accessCodes[accessCode];
     delete loginAttempts[ip];
 
     const ids = createdIds();
@@ -79,7 +80,7 @@ afterAll(async () => {
 
     await removeFixtures();
 
-    const rows = await queryDatabase(`SELECT id FROM members WHERE loginName LIKE ?`, [`${LOGIN_PREFIX}%`]);
+    const rows = await queryDatabase(`SELECT id FROM members WHERE loginName LIKE ?`, [`${loginPrefix}%`]);
     for (const id of new Set([...ids, ...rows.map(row => row.id)])) {
         await queryDatabase(`DELETE FROM messages WHERE authorId = ?`, [id]);
         await queryDatabase(`DELETE FROM members WHERE id = ?`, [id]);
@@ -87,6 +88,14 @@ afterAll(async () => {
 });
 
 describe("userConnected for a new member", () => {
+    beforeAll(async () => {
+        await setSetting("registrationEnabled", true);
+    });
+
+    afterAll(async () => {
+        await setSetting("registrationEnabled", savedRegistration);
+    });
+
     test("asks for onboarding first and creates nothing", async () => {
         const client = await openSocket();
         const payload = registration("onboarding", { onboarding: false });
@@ -128,7 +137,7 @@ describe("userConnected for a new member", () => {
         expect(member.token).toBe(res.token);
         expect(member.status).toBe("fresh");
         expect(member.onboarding).toBe(true);
-        expect(member.password).not.toBe(PASSWORD);
+        expect(member.password).not.toBe(testPassword);
         expect(member.password).toStartWith("$argon2id$");
         expect(serverconfig.serverroles[DEFAULT_ROLE].members).toContain(payload.id);
         expect(serverSocket(client).data.memberId).toBe(payload.id);
@@ -138,7 +147,7 @@ describe("userConnected for a new member", () => {
         expect(row.loginName).toBe(payload.loginName);
         expect(row.token).toBe(res.token);
 
-        const announced = await until(async () => (await queryDatabase(`SELECT messageId FROM messages WHERE authorId = ? AND room = ?`, [payload.id, String(serverconfig.serverinfo.defaultChannel)])).length === 1);
+        const announced = await until(async () => (await queryDatabase(`SELECT messageId FROM messages WHERE authorId = ? AND room = ?`, [payload.id, String(getSetting("defaultChannel"))])).length === 1);
         expect(announced).toBe(true);
 
         const members = await emit(client, "getServerMembers", { id: res.id, token: res.token });
@@ -149,11 +158,11 @@ describe("userConnected for a new member", () => {
         const first = await emit(await openSocket(), "userConnected", registration("taken"), 6000);
         const second = await emit(await openSocket(), "userConnected", registration("taken"), 6000);
 
-        expect(first.loginName).toBe(LOGIN_PREFIX + "taken");
+        expect(first.loginName).toBe(loginPrefix + "taken");
         expect(second.finishedOnboarding).toBe(true);
         expect(second.id).not.toBe(first.id);
         expect(second.loginName).not.toBe(first.loginName);
-        expect(second.loginName).toStartWith(LOGIN_PREFIX + "taken");
+        expect(second.loginName).toStartWith(loginPrefix + "taken");
         expect(serverconfig.servermembers[first.id].loginName).toBe(first.loginName);
     });
 });
@@ -174,27 +183,27 @@ describe("userConnected for an existing member", () => {
 });
 
 describe("Registration switched off", () => {
-    beforeEach(() => {
-        serverconfig.serverinfo.registration.enabled = false;
-        serverconfig.serverinfo.registration.accessCodes[ACCESS_CODE] = { expires: -1, maxUses: 1 };
+    beforeEach(async () => {
+        await setSetting("registrationEnabled", false);
+        serverconfig.serverinfo.registration.accessCodes[accessCode] = { expires: -1, maxUses: 1 };
     });
 
     test("updateRegistration needs manageServer", async () => {
-        serverconfig.serverinfo.registration.enabled = true;
+        await setSetting("registrationEnabled", true);
         const res = await emit(socket, "updateRegistration", auth(USER, { enabled: false }));
 
         expect(res).toEqual({ error: "You dont have permissions to change the registraion settings." });
-        expect(serverconfig.serverinfo.registration.enabled).toBe(true);
+        expect(getSetting("registrationEnabled")).toBe(true);
     });
 
     test("updateRegistration switches registration off and on", async () => {
-        serverconfig.serverinfo.registration.enabled = true;
+        await setSetting("registrationEnabled", true);
 
         socket.emit("updateRegistration", auth(ADMIN, { enabled: false }));
-        expect(await until(() => serverconfig.serverinfo.registration.enabled === false)).toBe(true);
+        expect(await until(() => getSetting("registrationEnabled") === false)).toBe(true);
 
         socket.emit("updateRegistration", auth(ADMIN, { enabled: true }));
-        expect(await until(() => serverconfig.serverinfo.registration.enabled === true)).toBe(true);
+        expect(await until(() => getSetting("registrationEnabled") === true)).toBe(true);
     });
 
     test("a new member without access code is rejected", async () => {
@@ -218,13 +227,13 @@ describe("Registration switched off", () => {
 
         expect(res.error).toBe("The invite code you've used is incorrect");
         expect(serverconfig.servermembers[payload.id]).toBeUndefined();
-        expect(serverconfig.serverinfo.registration.accessCodes[ACCESS_CODE].maxUses).toBe(1);
+        expect(serverconfig.serverinfo.registration.accessCodes[accessCode].maxUses).toBe(1);
     });
 
     test("an expired access code is rejected", async () => {
-        serverconfig.serverinfo.registration.accessCodes[ACCESS_CODE].expires = Date.now() - 1000;
+        serverconfig.serverinfo.registration.accessCodes[accessCode].expires = Date.now() - 1000;
         const client = await openSocket();
-        const payload = registration("expired", { code: ACCESS_CODE });
+        const payload = registration("expired", { code: accessCode });
 
         const res = await emit(client, "userConnected", payload, 4000);
 
@@ -233,14 +242,14 @@ describe("Registration switched off", () => {
     });
 
     test("a valid access code registers the member and is used up", async () => {
-        const first = registration("code", { code: ACCESS_CODE });
+        const first = registration("code", { code: accessCode });
         const res = await emit(await openSocket(), "userConnected", first, 6000);
 
         expect(res.finishedOnboarding).toBe(true);
         expect(serverconfig.servermembers[first.id].loginName).toBe(first.loginName);
-        expect(serverconfig.serverinfo.registration.accessCodes[ACCESS_CODE].maxUses).toBe(0);
+        expect(serverconfig.serverinfo.registration.accessCodes[accessCode].maxUses).toBe(0);
 
-        const second = registration("codeagain", { code: ACCESS_CODE });
+        const second = registration("codeagain", { code: accessCode });
         const again = await emit(await openSocket(), "userConnected", second, 4000);
 
         expect(again.error).toBe("The invite code you've used has been used up");
@@ -260,20 +269,20 @@ describe("userLogin", () => {
     let account;
 
     beforeAll(async () => {
-        serverconfig.serverinfo.registration.enabled = true;
+        await setSetting("registrationEnabled", true);
         account = await emit(await openSocket(), "userConnected", registration("password"), 6000);
         expect(account.finishedOnboarding).toBe(true);
         expect(await until(async () => !!(await storedRow(account.id)))).toBe(true);
     });
 
-    beforeEach(() => {
-        serverconfig.serverinfo.registration.enabled = true;
-        serverconfig.serverinfo.login.maxLoginAttempts = savedMaxLoginAttempts;
+    beforeEach(async () => {
+        await setSetting("registrationEnabled", true);
+        await setSetting("maxLoginAttempts", savedMaxLoginAttempts);
     });
 
     test("the correct password returns the account", async () => {
         const client = await openSocket();
-        const res = await emit(client, "userLogin", { loginName: account.loginName, password: PASSWORD }, 6000);
+        const res = await emit(client, "userLogin", { loginName: account.loginName, password: testPassword }, 6000);
 
         expect(res.error).toBeNull();
         expect(res.member.id).toBe(account.id);
@@ -291,13 +300,13 @@ describe("userLogin", () => {
     });
 
     test("an unknown login name is rejected", async () => {
-        const res = await emit(await openSocket(), "userLogin", { loginName: LOGIN_PREFIX + "missing", password: PASSWORD }, 6000);
+        const res = await emit(await openSocket(), "userLogin", { loginName: loginPrefix + "missing", password: testPassword }, 6000);
 
         expect(res).toEqual({ error: "Account not found" });
     });
 
     test("too many attempts end the connection even with the correct password", async () => {
-        serverconfig.serverinfo.login.maxLoginAttempts = 2;
+        await setSetting("maxLoginAttempts", 2);
         const client = await openSocket();
 
         const first = await emit(client, "userLogin", { loginName: account.loginName, password: "wrong-password" }, 6000);
@@ -306,9 +315,9 @@ describe("userLogin", () => {
         expect(second).toEqual({ error: "Invalid login on sign up" });
 
         const disconnected = waitForDisconnect(client);
-        const third = await emit(client, "userLogin", { loginName: account.loginName, password: PASSWORD }, 6000);
+        const third = await emit(client, "userLogin", { loginName: account.loginName, password: testPassword }, 6000);
 
-        expect(third).toEqual({ error: BANNED_TEXT });
+        expect(third).toEqual({ error: bannedText });
         expect(await disconnected).toBe(true);
 
         await queryDatabase(`DELETE FROM bans WHERE ip = ?`, [ip]);

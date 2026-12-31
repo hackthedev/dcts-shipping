@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../../functions/servers.mjs";
 import {getOnlineMemberCount, resolveGroupByChannelId} from "../../functions/chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger";
 import {rateLimit} from "../../functions/ratelimit.mjs";
@@ -17,8 +18,8 @@ app.get("/discover", pingLimiter, express.json(), async (req, res) => {
 
     try {
 
-        if (serverconfig.serverinfo?.discovery?.enabled === true) {
-            let groupId = resolveGroupByChannelId(serverconfig.serverinfo.defaultChannel);
+        if (getSetting("discoveryEnabled") === true) {
+            let groupId = resolveGroupByChannelId(getSetting("defaultChannel"));
             let group = null;
             if(groupId !== null){
                 group = serverconfig.groups[groupId];
@@ -26,18 +27,18 @@ app.get("/discover", pingLimiter, express.json(), async (req, res) => {
 
             res.json({
                 serverinfo: {
-                    name: serverconfig.serverinfo.name || null,
-                    about: serverconfig.serverinfo.home.about || null,
-                    banner: serverconfig.serverinfo.home.banner_url || null,
+                    name: getSetting("name") || null,
+                    about: getSetting("about") || null,
+                    banner: getSetting("bannerUrl") || null,
                     icon: group?.info?.icon || null,
                     slots: {
                         online: await getOnlineMemberCount(),
-                        limit: serverconfig.serverinfo.slots.limit,
-                        reserved: serverconfig.serverinfo.slots.reserved,
+                        limit: getSetting("slots"),
+                        reserved: getSetting("reserved"),
                     },
-                    registration: serverconfig.serverinfo.registration.enabled,
-                    uploadFileTypes: serverconfig.serverinfo.uploadFileTypes,
-                    turn: serverconfig.serverinfo.turn.enabled,
+                    registration: getSetting("registrationEnabled"),
+                    uploadFileTypes: getSetting("uploadFileTypes"),
+                    turn: getSetting("turn.enabled"),
                     version: versionCode
                 }
             })

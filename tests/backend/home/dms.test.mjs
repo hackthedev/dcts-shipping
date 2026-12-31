@@ -11,7 +11,9 @@ mock.module("../../../modules/functions/ban-system/helpers.mjs", () => ({
 // which is hella cool
 mock.module("../../../modules/functions/mysql/mysql.mjs", () => ({
     queryDatabase: mock(async (query, args) => {
-        const q = query.toLowerCase();
+        const q = query.toLowerCase().replace(/\s+/g, " ");
+
+        if (q.includes("information_schema.tables")) return [{ TABLE_NAME: args?.[0] }];
 
         // return for queries :p
         if (q.includes("insert into") || q.includes("update ") || q.includes("delete from")) {
@@ -22,16 +24,23 @@ mock.module("../../../modules/functions/mysql/mysql.mjs", () => ({
         if (q.includes("select dm_rooms.*")) return [{ roomId: "123456789012", title: "Test Room", createdAt: 123456 }];
         if (q.includes("select roomid, memberid from dm_room_participants")) return [{ roomId: "123456789012", memberid: "123456789012" }];
 
+        if (q.includes("select memberid from dm_room_participants")) {
+            return [
+                { memberId: "123456789012" },
+                { memberId: "123456789013" }
+            ];
+        }
+
         // fail for new member but work for issuer
         if (q.includes("select id from dm_room_participants")) {
-            if (args && args[1] === "123456789012") return [{ id: 1 }]; // Issuer validation
+            if (args?.[2] === "123456789012") return [{ id: 1 }]; // Issuer validation
             return []; // target doesnt exist yet
         }
 
         // some other shit
         if (q.includes("creatorid from dm_rooms")) return [{ roomId: "123456789012", creatorId: "123456789012" }];
         if (q.includes("select message from dms")) return [{ message: JSON.stringify({ data: { roomId: "123456789012", author: { id: "123456789012" } }, meta: {} }) }];
-        if (q.includes("select * from dms where messageid = ?")) return [{ message: JSON.stringify({ data: { roomId: "123456789012", author: { id: "123456789012" } }, meta: {} }), editedAt: null }];
+        if (q.includes("select * from dms where serverid = ?")) return [{ message: JSON.stringify({ data: { roomId: "123456789012", author: { id: "123456789012" } }, meta: {} }), editedAt: null }];
         if (q.includes("select * from dm_rooms")) return [{ roomId: "123456789012", title: "Existing Room" }];
         if (q.includes("group by roomid having count")) return []; // No exact matches by default
 

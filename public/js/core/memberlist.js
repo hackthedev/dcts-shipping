@@ -22,9 +22,20 @@ function getMemberList() {
                 title: response.error || "", text: "", icon: response.type, img: null, type: response.type, duration: 1000
             });
         } else {
-            let members = response?.members;
-            let memberRole = await ChatManager.resolveRole("1")
-            let offlineRole = await ChatManager.resolveRole("0")
+            let members = response?.members ?? {};
+            const fallbackRole = {
+                info: {
+                    id: "0",
+                    name: "Members",
+                    color: "#FFFFFF",
+                    background: null,
+                    backgroundClip: null,
+                    sortId: 0,
+                    displaySeperate: 1,
+                }
+            };
+            let memberRole = await resolveRoleSafe("1") ?? fallbackRole;
+            let offlineRole = await resolveRoleSafe("0") ?? fallbackRole;
 
             // api event
             await EventDispatcher.send("getMemberList", {
@@ -52,11 +63,18 @@ function getMemberList() {
                         role = rolesMap[roleId].role;
                     }
                     else{
-                        role = await ChatManager.resolveRole(roleId);
+                        role = await resolveRoleSafe(roleId);
                     }
                 }
 
-                if (!role.info.displaySeperate) continue;
+                // Legacy or deleted roles may no longer resolve. Keep the member
+                // visible by falling back to the default/offline role group.
+                if (!role?.info?.displaySeperate) {
+                    roleId = member.isOffline === true ? 1 : 0;
+                    role = roleId === 1 ? memberRole : offlineRole;
+                }
+
+                if (!role?.info?.displaySeperate) continue;
 
                 if (!rolesMap[roleId]) {
                     rolesMap[roleId] = {
@@ -71,6 +89,13 @@ function getMemberList() {
             // sort roles based on sortId
             const sortedRoles = Object.values(rolesMap)
                 .sort((a, b) => b.role.info.sortId - a.role.info.sortId);
+
+            if (sortedRoles.length === 0 && Object.keys(members).length > 0) {
+                sortedRoles.push({
+                    role: offlineRole,
+                    members: Object.values(members),
+                });
+            }
 
             // only clear cache once we load
             if(!window?.firstInitMemberList){
@@ -106,6 +131,14 @@ function getMemberList() {
         // im a sneaky bastard >:)
         localStorage.setItem("memberlist_html_cache", document.getElementById("infolist").innerHTML);
     });
+
+    async function resolveRoleSafe(roleId) {
+        try {
+            return await ChatManager.resolveRole(roleId);
+        } catch {
+            return null;
+        }
+    }
 
     function reorderList(members){
         let elements = getRenderElements();
@@ -174,7 +207,7 @@ function getMemberList() {
         return [
             document.getElementById("infolist"),
             document.getElementById("mobile_memberlist")
-        ];
+        ].filter(Boolean);
     }
 
     function insertRoleIntoList(roleInfo, roleHTML){

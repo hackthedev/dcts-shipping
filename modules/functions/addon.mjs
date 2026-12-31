@@ -1,20 +1,38 @@
+import {getSetting, setSetting} from "./servers.mjs";
 // modules/functions/addon.mjs
 import fs from "fs";
 import path from "path";
+import {getActiveServerId} from "./servers.mjs";
 
 const ROOT = process.cwd();
+const addonConfigCache = new Map();
+
+function getConfigPath() {
+    return path.join(ROOT, "plugins", String(getActiveServerId()), "settings.json");
+}
+
+function readAddonConfig(configPath) {
+    try { return JSON.parse(fs.readFileSync(configPath, "utf8")); }
+    catch {
+        try { fs.mkdirSync(path.dirname(configPath), { recursive: true }); } catch {}
+        try { fs.writeFileSync(configPath, JSON.stringify({}, null, 2)); } catch {}
+        return {};
+    }
+}
 
 export class Addon {
-    static configPath = path.join(ROOT, "plugins", "settings.json");
-    static addonConfig = Addon.loadConfig();
+    static get configPath() {
+        return getConfigPath();
+    }
+
+    static get addonConfig() {
+        const configPath = getConfigPath();
+        if (!addonConfigCache.has(configPath)) addonConfigCache.set(configPath, readAddonConfig(configPath));
+        return addonConfigCache.get(configPath);
+    }
 
     static loadConfig() {
-        try { return JSON.parse(fs.readFileSync(Addon.configPath, "utf8")); }
-        catch {
-            try { fs.mkdirSync(path.dirname(Addon.configPath), { recursive: true }); } catch {}
-            try { fs.writeFileSync(Addon.configPath, JSON.stringify({}, null, 2)); } catch {}
-            return {};
-        }
+        return readAddonConfig(getConfigPath());
     }
 
     static getSetting(addonName, keyPath) {

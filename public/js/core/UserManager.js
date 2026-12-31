@@ -14,6 +14,17 @@ class UserManager {
         if(typeof member !== "object") throw new Error("passed object is not a member object");
 
         try{
+            if (isLauncher() && typeof Client().GetHomeServer === "function") {
+                let host = member.homeServer ?? await Client().GetHomeServer();
+
+                if (host) {
+                    member.homeServer = await Crypto.signJson({
+                        host,
+                        timestamp: new Date().getTime()
+                    });
+                }
+            }
+
             if(await isLauncher() && await Client().GetUserConsistentSettings() === true){
                 if(typeof await Client().SetUserBanner === "function" && typeof await Client().GetUserBanner === "function"){
                     let clientBanner = await Client().GetUserBanner();

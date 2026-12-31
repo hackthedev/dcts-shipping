@@ -5,6 +5,7 @@ import { deleteChatMessagesFromDb } from "../../functions/mysql/helper.mjs";
 import { queryDatabase } from "../../functions/mysql/mysql.mjs";
 import { sendSystemMessage } from "../home/general.mjs";
 import {serverconfig} from "../../functions/init/config.mjs";
+import {getActiveServerId} from "../../functions/servers.mjs";
 
 
 
@@ -12,20 +13,20 @@ export default (io) => (socket) => {
 
     async function emitToThread(roomId, event, payload) {
         const rows = await queryDatabase(
-            `SELECT participants FROM dm_rooms WHERE roomId = ?`,
-            [roomId]
+            `SELECT memberId
+             FROM dm_room_participants
+             WHERE serverId = ?
+               AND roomId = ?`,
+            [getActiveServerId(), roomId]
         );
 
         if(rows?.length === 0) return;
 
-        console.log(rows)
-        let participants = rows[0]?.participants
-        let participantsArray = participants.split(",")
-
-        if(participantsArray.length > 0) {
-            for (const r of participantsArray) {
-                console.log(r, event, payload)
-                io.in(r).emit(event, payload);
+        if(rows.length > 0) {
+            for (const r of rows) {
+                const participantId = String(r.memberId);
+                console.log(participantId, event, payload)
+                io.in(participantId).emit(event, payload);
             }
         }
     }
@@ -42,7 +43,10 @@ export default (io) => (socket) => {
 
                     // dm message
                     if (messageType === "dm") {
-                        let dmMessageRow = await queryDatabase("SELECT * from dms WHERE messageId = ?", [messageId])
+                        let dmMessageRow = await queryDatabase(
+                            "SELECT * from dms WHERE serverId = ? AND messageId = ?",
+                            [getActiveServerId(), messageId],
+                        )
                         let dmMessageObj = dmMessageRow[0];
 
                         if (!dmMessageObj) {

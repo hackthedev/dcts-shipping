@@ -1,8 +1,10 @@
+import {getSetting, setSetting} from "./servers.mjs";
 import Logger from "@hackthedev/terminal-logger"
 import {queryDatabase} from "./mysql/mysql.mjs";
 import {extractHost} from "./http.mjs";
 import {sleep} from "./main.mjs"
 import {serverconfig} from "./init/config.mjs";
+import {assertSafeHost} from "./network.mjs";
 
 
 async function syncHosts(){
@@ -44,7 +46,7 @@ export async function getAllDiscoveredHosts(){
 }
 
 export async function discoverHosts(clientKnownHosts){
-    if(serverconfig.serverinfo?.discovery?.networkSyncing !== true) return; // :(
+    if(getSetting("discoveryNetworkSyncing") !== true) return; // :(
 
     try{
         let knownHosts = JSON.parse(clientKnownHosts);
@@ -69,8 +71,13 @@ export async function checkHostDiscovery(address, forceSync = false){
     if(existingServerRows.length !== 0 && forceSync === false) return
 
     try{
+        await assertSafeHost(new URL(`https://${extractHost(address)}`).hostname);
+
         let random = String(Math.random() * 100).split(".")[1];
-        let serverDiscoveryResponse = await fetch(`https://${extractHost(address)}/discover?ran=${random}` )
+        let serverDiscoveryResponse = await fetch(`https://${extractHost(address)}/discover?ran=${random}`, {
+            redirect: "error",
+            signal: AbortSignal.timeout(7000)
+        })
 
         // seems like a valid instance!!
         if(serverDiscoveryResponse?.status === 200){
@@ -85,7 +92,7 @@ export async function checkHostDiscovery(address, forceSync = false){
                     `INSERT IGNORE INTO network_servers (address, status, last_sync) VALUES (?, ?, NOW())
                         ON DUPLICATE KEY UPDATE
                             last_sync = NOW()`,
-                    [extractHost(address), serverconfig.serverinfo?.discovery?.defaultStatus])
+                    [extractHost(address), getSetting("discoveryDefaultStatus")])
 
                 if(forceSync){
                     Logger.info(`Synced with host ${extractHost(address)}`);
@@ -104,7 +111,7 @@ export async function checkHostDiscovery(address, forceSync = false){
         }
     }
     catch(error){
-        Logger.warn(`Error while trying to discover host ${extractHost(address)} (${address}`)
-        Logger.warn(error);
+        Logger.debug(`Error while trying to discover host ${extractHost(address)} (${address}`)
+        Logger.debug(error);
     }
 }

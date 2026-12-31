@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../functions/servers.mjs";
 import { useridFromSocket } from "../../index.mjs";
 import { formatDateTime } from "../functions/chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger"
@@ -87,7 +88,7 @@ export function listenToPow(socket) {
 
 export function isValidProof(challenge, solution) {
     const hash = crypto.createHash('sha256').update(challenge + solution).digest('hex');
-    const requiredBits = serverconfig.serverinfo.pow.difficulty * 4; // each hex digit = 4 bits
+    const requiredBits = getSetting("powDifficulty") * 4; // each hex digit = 4 bits
     const actualBits = countLeadingZeroBits(hash);
     return {
         level: Math.floor(actualBits / 4),
@@ -118,12 +119,12 @@ function countLeadingZeroBits(hash) {
 export async function sendPow(socket) {
     let powChallenge = crypto.randomBytes(16).toString('hex');
     powChallengeSessions[socket.id] = powChallenge;
-    socket.emit('powChallenge', { challenge: powChallenge, difficulty: serverconfig.serverinfo.pow.difficulty });
+    socket.emit('powChallenge', { challenge: powChallenge, difficulty: getSetting("powDifficulty") });
 }
 
 export async function calculateTimeoutBasedOnDifficulty(difficulty) {
-    //const baseTimePerDifficulty =  3 * ( (serverconfig.serverinfo.pow.difficulty * serverconfig.serverinfo.pow.difficulty) / 2 ); // seconds per difficulty point (you can tweak this)
-    const result = await estimatePoWDuration(serverconfig.serverinfo.pow.difficulty);
+    //const baseTimePerDifficulty =  3 * ( (getSetting("powDifficulty") * getSetting("powDifficulty")) / 2 ); // seconds per difficulty point (you can tweak this)
+    const result = await estimatePoWDuration(getSetting("powDifficulty"));
     const baseTimePerDifficulty = result.estimatedSeconds
     return baseTimePerDifficulty * 2;
 }
@@ -159,7 +160,7 @@ export function waitForPow(socket, timeoutSeconds = 10) {
 }
 
 export async function waitForPowSolution(socket) {
-    const timeoutSeconds = await calculateTimeoutBasedOnDifficulty(serverconfig.serverinfo.pow.difficulty) + Number(600);
+    const timeoutSeconds = await calculateTimeoutBasedOnDifficulty(getSetting("powDifficulty")) + Number(600);
     try {
         Logger.debug(`Waiting ${formatTimeDifference(Date.now(), new Date().getTime() + (timeoutSeconds * 1000))} for ${socket.id} to solve POW`)
 

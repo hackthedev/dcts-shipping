@@ -52,7 +52,7 @@ a {
 }
 
 #context-menu{
-    background: hsl(from var(--main) h s calc(l * 3) / 60%);
+    background: hsl(from var(--main) h s calc(l * 3) / 96%);
     border: 1.5px solid hsl(from var(--main) h s calc(l * 10) / 20%);
 }
 

@@ -35,10 +35,27 @@ async function initIpSettings(){
     ipSettings.innerHTML = "";
 
     let ipData = await getIpSettings();
+
     if(!ipData.error){
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockAbuser,
+                ipData.ip.apiKey ?? "",
+                "API Key",
+                "API key from <a href='https://ipapi.is/' target='_blank'>ipapi.is</a>",
+                v => {
+                    ipData.ip.apiKey = v;
+                    if(checkJsonChanges(ipData, originalIpData)){
+                        showSaveSettings( async () => {
+                            await saveIpSettings(ipData);
+                        })
+                    }
+                }
+            )
+        );
+
+        ipSettings.insertAdjacentElement("beforeend",
+            JsonEditor.getSettingElement(
+                Boolean(ipData.ip.blockAbuser),
                 "Block Abuser",
                 "Block IPs that have been linked to online abuse",
                 v => {
@@ -54,7 +71,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockBogon,
+                Boolean(ipData.ip.blockBogon),
                 "Block Bogon IPs",
                 "Block IPs that shouldnt be on the internet",
                 v => {
@@ -70,7 +87,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockCrawler,
+                Boolean(ipData.ip.blockCrawler),
                 "Block Crawlers",
                 "Block IPs from Crawlers",
                 v => {
@@ -86,7 +103,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockDataCenter,
+                Boolean(ipData.ip.blockDataCenter),
                 "Block Datacenters",
                 "Block IPs from Datacenters. Will likely break external embeds from other servers.",
                 v => {
@@ -102,7 +119,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockProxy,
+                Boolean(ipData.ip.blockProxy),
                 "Block Proxies",
                 null,
                 v => {
@@ -118,7 +135,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockSatelite,
+                Boolean(ipData.ip.blockSatelite),
                 "Block Satelites",
                 null,
                 v => {
@@ -134,7 +151,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockTor,
+                Boolean(ipData.ip.blockTor),
                 "Block Tor",
                 "Will block IPs from Tor.",
                 v => {
@@ -150,7 +167,7 @@ async function initIpSettings(){
 
         ipSettings.insertAdjacentElement("beforeend",
             JsonEditor.getSettingElement(
-                ipData.ip.blockVPN,
+                Boolean(ipData.ip.blockVPN),
                 "Block VPNs",
                 "Will block IPs from VPNs which can be helpful against spam and ban evading.",
                 v => {

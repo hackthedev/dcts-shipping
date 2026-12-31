@@ -120,7 +120,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     });
 
     registerMessageCreateEvent();
-    initAudioPlayerEvents();
 
     customPrompts = new Prompt();
     tooltipSystem = new TooltipSystem();
@@ -342,78 +341,6 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
     )
 
-    ContextMenu.registerClickEvent(
-        "inbox",
-        [
-            ".headerIcon.inbox"
-        ],
-        async (data) => {
-            Inbox.toggleInbox();
-        },
-        async (data) => {
-            const inbox = document.querySelector(".inbox-container");
-            if (!inbox) return true;
-
-            return !inbox.contains(data.event.target);
-        }
-    )
-
-
-    ContextMenu.registerClickEvent(
-        "inbox reply",
-        [
-            ".headerIcon.inbox .inbox-container .inbox-content .entry .content"
-        ],
-        async (data) => {
-
-            await PageRenderer.renderHTML(data.element.closest(".inbox-container"),
-                `
-                    <div class="inbox-reply">
-                        <span onclick="PageRenderer.remove();" style="cursor: pointer;">« Back</span>
-                        
-                        <div class="inbox-content">
-                            ${data.element.closest(".entry").outerHTML}
-                        </div>
-                        
-                        <span>Reply</span>
-                        <div class="inbox-editor"></div>
-                    </div>
-
-                    `
-            )
-
-            let entry = PageRenderer.Element().querySelector(".entry");
-            if (!entry) return console.error("Couldnt find inbox reply")
-
-            let messageId = findAttributeUp(entry, "data-message-id")
-            let inboxId = findAttributeUp(entry, "data-inbox-id")
-
-            const editor = new RichEditor({
-                selector: ".page-renderer .inbox-editor",
-                toolbar: [
-                    ["bold", "italic", "underline"],
-                    ["code-block", "link"]
-                ],
-                onImg: async (src) => {
-                    console.log("Uploading and replacing src " + src)
-                    let upload = await ChatManager.srcToFile(src);
-                    editor.insertImage(upload.path)
-                },
-                onSend: async (html) => {
-                    console.log(html, messageId);
-                    if (!messageId) throw new Error("Couldnt find inbox reply message id")
-
-                    replyMessageId = messageId;
-                    let wasSent = await sendMessageToServer(null, null, null, html, true);
-                    if (wasSent) {
-                        Inbox.markAsRead(inboxId)
-                        editor.clear()
-                    }
-                }
-            });
-        }
-    )
-
     // close emoji box when we click outside of the emoji container
     ContextMenu.registerClickEvent(
         "body_emojicontainer",
@@ -429,15 +356,6 @@ document.addEventListener("DOMContentLoaded", async function () {
                 ) {
                     closeEmojiBox();
                 }
-            }
-
-            // inbox
-            let inboxContainer = document.querySelector(".inbox-container");
-            if (inboxContainer && inboxContainer?.style?.display === "flex" &&
-                (!inboxContainer?.contains(data.element) && !data?.element?.classList?.contains("inbox")) &&
-                (!PageRenderer?.Element()?.contains(data.element))
-            ) {
-                //inboxContainer.style.display = "none";
             }
 
             // refocus editor
@@ -475,13 +393,12 @@ socket.on("memberUpdated", async function () {
 
 voip = new VoIP(`${window.location.origin.includes("https") ? "wss" : "ws"}://{{livekit.url}}/`);
 
-socket.on('updateUnread', async () => {
-    displayHomeUnread()
+socket.on('updateUnread', () => {
+    Inbox.updateInboxMessageEntries();
 });
 
-socket.on('newDmMessage', async (data) => {
-    console.log(data)
-    displayHomeUnread()
+socket.on('newDmMessage', () => {
+    Inbox.updateInboxMessageEntries();
 });
 
 socket.on('receiveContentNew', async ({ type, item }) => {
@@ -954,7 +871,8 @@ async function sendMessageToServer(authorId = UserManager.getID(),
     authorUsername = UserManager.getUsername(),
     pfp = UserManager.getPFP(),
     message,
-    bypassQuill = false) {
+    bypassQuill = false,
+    {standalone = false} = {}) {
     Clock.start("send_message");
     let isScrolledDown = ChatTools.Scroll.isScrolledToBottom(getContentMainContainer());
 
@@ -974,11 +892,11 @@ async function sendMessageToServer(authorId = UserManager.getID(),
         return
     }
 
-    replaceInlineEmojis();
-    await replaceInlineImagesInQuill();
-
-    if (bypassQuill === false) message = quill.root.innerHTML
-    //if(quill.root.innerText.trim().length !== 0) message = quill.root.innerHTML;
+    if (!standalone) {
+        replaceInlineEmojis();
+        await replaceInlineImagesInQuill();
+        if (!bypassQuill) message = quill.root.innerHTML;
+    }
 
     let msgPayload = {
         author: {
@@ -990,8 +908,8 @@ async function sendMessageToServer(authorId = UserManager.getID(),
         group: UserManager.getGroup(),
         category: UserManager.getCategory(),
         channel: UserManager.getChannel(),
-        editedMsgId: editMessageId,
-        replyMsgId: replyMessageId,
+        editedMsgId: standalone ? null : editMessageId,
+        replyMsgId: standalone ? null : replyMessageId,
         type: null,
     };
 
@@ -1001,7 +919,7 @@ async function sendMessageToServer(authorId = UserManager.getID(),
     }
 
     // only send dcts messages and dispatch
-    let channelType = await getCurrentChannelType(UserManager.getChannel());
+    let channelType = await getCurrentChannelType(msgPayload.channel);
 
     await EventDispatcher.send("messageSend", {
         message: msgPayload,
@@ -1010,7 +928,7 @@ async function sendMessageToServer(authorId = UserManager.getID(),
 
 
     if(channelType !== "text" && channelType != null){
-        resetEditorStates();
+        if (!standalone) resetEditorStates();
         return;
     }
 
@@ -1035,13 +953,10 @@ async function sendMessageToServer(authorId = UserManager.getID(),
 
                 resolve(false)
             } else {
-                // mark channel as read
-                ChatManager.increaseChannelMarkerCount(UserManager.getChannel())
-                // mark channel as read
-                ChatManager.setChannelMarkerCounter(UserManager.getChannel())
+                ChatManager.increaseChannelMarkerCount(msgPayload.channel);
+                ChatManager.setChannelMarkerCounter(msgPayload.channel);
 
-                // reset all flags
-                resetEditorStates();
+                if (!standalone) resetEditorStates();
 
                 resolve(true);
             }
@@ -1334,26 +1249,16 @@ function setActiveGroup(group) {
 }
 
 function displayHomeUnread() {
-    socket.emit("getAllUnread", { id: UserManager.getID(), token: UserManager.getToken() }, function (response) {
-        let unread = Number(response?.total ?? 0);
+    let unread = Inbox.unreadDms;
 
-        let indicators = document.querySelectorAll('.home-indicator');
-        if (!indicators) return console.warn('.home-indicator not found');
+    for (let indicator of document.querySelectorAll(".home-indicator")) {
+        indicator.textContent = unread > 1000 ? "Too many :o" : unread || "";
+        indicator.classList.toggle("visible", unread > 0);
+        indicator.style.borderRadius = unread >= 10 ? "6px" : "";
 
-        indicators.forEach(indicator => {
-            if (unread > 0) {
-                if (unread >= 10) indicator.style.borderRadius = "6px";
-
-                indicator.innerHTML = `${unread > 1000 ? "Too many :o" : unread}`;
-                indicator.classList.add('visible');
-                indicator.setAttribute('aria-label', `${unread} unread messages`);
-            } else {
-                indicator.innerHTML = '';
-                indicator.classList.remove('visible');
-                indicator.removeAttribute('aria-label');
-            }
-        })
-    });
+        if (unread) indicator.setAttribute("aria-label", `${unread} unread messages`);
+        else indicator.removeAttribute("aria-label");
+    }
 }
 
 socket.on('receiveGroupBanner', async function (data) {
@@ -1521,7 +1426,8 @@ function showGroupStats() {
     // If we only clicked a group and no channel etc the main windows is empty.
     // lets show some nice group home / welcome screen
     if (UserManager.getGroup() !== null && UserManager.getCategory() === null && UserManager.getChannel() === null) {
-        messageInputBox.parentNode.parentNode.style.visibility = "hidden";
+        //messageInputBox.parentNode.parentNode.style.visibility = "hidden";
+        toggleEditor(false)
         document.getElementById("content").innerHTML =
             `
             <style>

@@ -5,7 +5,7 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width,initial-scale=1"/>
 
-    <link href="/css/themes/default/default.css" rel="stylesheet">
+    <link href="/css/themes/{{server_id}}/default/default.css" rel="stylesheet">
     <link href="/css/home/general.css" rel="stylesheet">
     <link href="/css/home/dms.css" rel="stylesheet">
     <link href="/css/home/home.css" rel="stylesheet">
@@ -17,21 +17,17 @@
     <link href="/css/message_actions.css" rel="stylesheet">
     <link href="/css/settings.css" rel="stylesheet">
     <link href="/style.css" rel="stylesheet">
+    <link href="/css/media-player.css?v={{version}}" rel="stylesheet">
     <link href="/css/emojis.css" rel="stylesheet">
+    <link href="/css/gifs.css" rel="stylesheet">
     <link href="/css/emoji-autocomplete.css" rel="stylesheet">
     <link href="/highlight.css?v={{random}}" rel="stylesheet">
 
-    <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/styles/default.min.css" rel="stylesheet">
+    <link href="/css/quill.snow.css" rel="stylesheet">
+    <link href="/css/fontawesome.min.css" rel="stylesheet">
+    <link href="/css/highlight.default.min.css" rel="stylesheet">
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/highlight.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/languages/javascript.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/languages/python.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/languages/ruby.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/languages/xml.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/languages/json.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.5.0/languages/css.min.js"></script>
+    <script src="/js/core/highlight.min.js"></script>
 
     <script src="/js/libs/autocomplete/Autocomplete.js"></script>
     <script src="/js/effects/splashscreen.js"></script>
@@ -53,7 +49,9 @@
     <script src="/js/core/ChatManager.js"></script>
     <script src="/js/core/UserManager.js"></script>
     <script src="/js/core/UserReports.js"></script>
+    <script src="/js/libs/icons/Icons.js"></script>
     <script src="/js/emojis.js"></script>
+    <script src="/js/core/MediaPlayer.js?v={{version}}"></script>
     <script src="/js/markdown.js"></script>
     <script src="/js/core/markdown-parser.js"></script>
     <script src="/js/escape.js"></script>

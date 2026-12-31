@@ -142,6 +142,18 @@
     width: 100%;
 }
 
+.vc-range {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.vc-range input {
+    flex: 1;
+    accent-color: #ABB8BE;
+}
+
 .charts{
     display: flex;
     flex-direction: column;

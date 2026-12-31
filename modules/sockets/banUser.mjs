@@ -1,8 +1,6 @@
-import { usersocket } from "../../index.mjs";
 import { getMemberHighestRole } from "../functions/chat/helper.mjs";
-import { getNewDate, hasPermission } from "../functions/chat/main.mjs";;
-import {escapeHtml, findSocketByMemberId, sendMessageToUser, validateMemberId} from "../functions/main.mjs";
-import {banUser} from "../functions/ban-system/helpers.mjs";
+import { getNewDate, hasPermission } from "../functions/chat/main.mjs";
+import {escapeHtml, validateMemberId} from "../functions/main.mjs";
 import DCTS from "../../sdk/v1/backend/dcts_sdk.mjs";
 
 export default (io) => (socket) => {
@@ -30,10 +28,21 @@ export default (io) => (socket) => {
                         });
                     }
 
-                    let banResult = (await DCTS.Members.load(member.target)).ban({
-                        bannedBy: banner.id,
-                        reason: banner.reason,
-                        until: banner.duration
+                    let bannedUntilDate;
+
+                    try {
+                        bannedUntilDate = getNewDate(member.duration);
+                    } catch {
+                        return response({type: "error", error: "Invalid ban duration"});
+                    }
+
+                    const reason = typeof member.reason === "string" ? member.reason.trim() : "";
+                    const targetMember = await DCTS.Members.load(member.target);
+
+                    let banResult = await targetMember.ban({
+                        bannedBy: member.id,
+                        reason: escapeHtml(reason),
+                        until: bannedUntilDate.getTime()
                     });
 
                     if(!banResult) return response({
@@ -47,37 +56,11 @@ export default (io) => (socket) => {
                         error: null
                     });
 
-                    io.sockets.sockets.forEach((target) => {
-                        // Check if the target's socket ID matches the user's socket ID
-                        if (target.id === usersocket[member.target]) {
-                            // Escape and process the reason text
-                            const reason = member.reason ? escapeHtml(member.reason.trim()) : "";
-                            const reasonText = reason ? `Reason: ${reason}` : "";
+                    const duration = bannedUntilDate.getUTCFullYear() === 9999
+                        ? "permanently banned"
+                        : `banned until ${bannedUntilDate.toISOString()}`;
 
-                            const bannedUntilDate = getNewDate(member.duration);
-                            const banDuration = bannedUntilDate.getFullYear() === 9999 ? `permanently banned` : `banned until ${bannedUntilDate.toISOString()}`;
-
-                            const payload = {
-                                title: `You have been ${banDuration}`,
-                                message: reasonText,
-                                buttons: {
-                                    0: {
-                                        text: "Ok",
-                                        events: ""
-                                    }
-                                },
-                                type: "error",
-                                popup_type: "confirm"
-                            };
-
-                            sendMessageToUser(target.id, payload);
-
-                            // Disconnect user
-                            target.disconnect(true);
-                        }
-                    });
-
-                    // Update Memberlist
+                    targetMember.disconnect(reason, `You have been ${duration}`);
                     io.emit("updateMemberList");
                 }
             }

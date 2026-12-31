@@ -1,3 +1,4 @@
+import {getSetting, setSetting} from "../functions/servers.mjs";
 import {
     checkPow,
     usersocket,
@@ -13,6 +14,7 @@ import {saveChatMessage} from "../functions/io.mjs";
 import Logger from "../functions/logger.mjs";
 import {
     checkRateLimit,
+    emitToChannelViewers,
     generateId,
     getCastingMemberObject,
     hashPassword,
@@ -62,7 +64,7 @@ function handleInviteCode(member, socket, response) {
     if(member?.code)  member.code = stripHTML(member?.code)
 
     if (
-        serverconfig.serverinfo.registration.enabled === false
+        getSetting("registrationEnabled") === false
         && (serverconfig.servermembers[member?.id]?.onboarding === false || !serverconfig.servermembers[member?.id])
     ) {
         if (!member.code) {
@@ -75,7 +77,7 @@ function handleInviteCode(member, socket, response) {
                 error: `Registration is disabled on this server.<br>
                         You need to provide an access code`,
                 displayTime: 100 * 60000,
-                registration: serverconfig.serverinfo.registration.enabled,
+                registration: getSetting("registrationEnabled"),
             });
 
             return false;
@@ -91,7 +93,7 @@ function handleInviteCode(member, socket, response) {
                     response({
                         error: `The invite code you've used has expired`,
                         displayTime: 100 * 60000,
-                        registration: serverconfig.serverinfo.registration.enabled,
+                        registration: getSetting("registrationEnabled"),
                     });
 
                     removeFromArray(powVerifiedUsers, socket.id);
@@ -105,7 +107,7 @@ function handleInviteCode(member, socket, response) {
                     response({
                         error: `The invite code you've used has been used up`,
                         displayTime: 100 * 60000,
-                        registration: serverconfig.serverinfo.registration.enabled,
+                        registration: getSetting("registrationEnabled"),
                     });
 
                     removeFromArray(powVerifiedUsers, socket.id);
@@ -120,7 +122,7 @@ function handleInviteCode(member, socket, response) {
             response({
                 error: `The invite code you've used is incorrect`,
                 displayTime: 100 * 60000,
-                registration: serverconfig.serverinfo.registration.enabled,
+                registration: getSetting("registrationEnabled"),
             });
 
             removeFromArray(powVerifiedUsers, socket.id);
@@ -139,7 +141,7 @@ export async function handlePowOnConnection(member, socket) {
         let result = dSyncAuth.isValidProof(
             stripHTML(normalizeVar(member.pow.challenge)),
             stripHTML(normalizeVar(member.pow.solution)),
-            serverconfig.serverinfo.pow.difficulty
+            getSetting("powDifficulty")
         )
 
         if (result.valid) {
@@ -174,7 +176,9 @@ export default (io) => (socket) => {
         // get ip info
         let ipInfo = await getMemberIpInfo(socket);
         if (ipInfo?.error) Logger.debug(ipInfo.error);
-        if (ipInfo?.location?.country_code) member.country_code = ipInfo.location.country_code;
+        let lookedUpCountryCode = ipInfo?.location?.country_code ?? null;
+        if (lookedUpCountryCode) member.country_code = lookedUpCountryCode;
+        else delete member.country_code;
 
         // for existing member
         if (member?.id) member.id = normalizeVar(stripHTML(member.id));
@@ -212,16 +216,6 @@ export default (io) => (socket) => {
         // handle invites
         let inviteResult = handleInviteCode(member, socket, response);
         if (!inviteResult) return;
-
-        // Check if member is in default role
-        if (serverconfig.serverroles["0"].members.includes(member.id) === false) {
-            serverconfig.serverroles["0"].members.push(member.id);
-            saveConfig(serverconfig);
-        }
-
-        // deprecated, left for legacy!!
-        // if you remove this in a PR and it breaks shit imma rip yo balls off
-        usersocket[member.id] = socket.id;
 
         // if new member
         if (
@@ -264,7 +258,6 @@ export default (io) => (socket) => {
             // setup member
             const now = new Date().getTime();
 
-            console.log(member)
             let newMember = new DCTS.Members.Builder()
                 .setId(member.id)
                 .setToken(generateId(48))
@@ -284,6 +277,9 @@ export default (io) => (socket) => {
             await newMember.setPassword(member.password);
             await newMember.save();
 
+            ensureDefaultRole(member.id);
+            usersocket[member.id] = socket.id;
+
             sendSystemWelcomeMessage(member);
 
             // create copy of server member without token etc
@@ -292,8 +288,8 @@ export default (io) => (socket) => {
             );
 
             // Save system message to the default channel
-            castingMember.channel = serverconfig.serverinfo.defaultChannel;
-            castingMember.room = `${serverconfig.serverinfo.defaultChannel}`;
+            castingMember.channel = getSetting("defaultChannel");
+            castingMember.room = `${getSetting("defaultChannel")}`;
 
             castingMember.timestamp = new Date().getTime();
             castingMember.messageId = generateId(12);
@@ -306,7 +302,8 @@ export default (io) => (socket) => {
             await saveChatMessage(castingMember);
 
             io.emit("updateMemberList");
-            io.emit("messageCreate", castingMember);
+            socket.data.memberId = member.id;
+            await emitToChannelViewers(castingMember.channel, "messageCreate", castingMember);
 
             // this join call is absolutely important so we can always emit
             // data to ourselves based on the member id. very helpful!
@@ -341,12 +338,14 @@ export default (io) => (socket) => {
 
         async function successfulAuthResponse(member){
             // login was successful
+            ensureDefaultRole(member.id);
             socket.join(member.id);
 
             Logger.debug(`Member id is ${member.id}`);
             updateMember({
                 id: member.id,
-                lastOnline: new Date().getTime()
+                lastOnline: new Date().getTime(),
+                ...(lookedUpCountryCode ? {country_code: lookedUpCountryCode} : {})
             })
 
             socket.memberId = member.id;
@@ -362,17 +361,27 @@ export default (io) => (socket) => {
             io.emit("updateMemberList");
         }
 
+        function ensureDefaultRole(memberId){
+            // Check if member is in default role
+            if (serverconfig.serverroles["0"].members.includes(memberId) === false) {
+                serverconfig.serverroles["0"].members.push(memberId);
+                saveConfig(serverconfig);
+            }
+        }
+
         function sendSystemWelcomeMessage(member){
             try {
                 // if a new member joins lets send a system welcome DM.
                 // can be edited in config and is enabled on default.
+                const welcomeMessage = getSetting("welcomeMessageText");
                 if (
-                    serverconfig.serverinfo.system.welcome.enabled &&
-                    serverconfig.serverinfo.system.welcome.message.length > 0
+                    getSetting("welcomeMessageEnabled") &&
+                    typeof welcomeMessage === "string" &&
+                    welcomeMessage.length > 0
                 )
                     sendSystemMessage(
                         member.id,
-                        serverconfig.serverinfo.system.welcome.message,
+                        welcomeMessage,
                     );
                 //
                 // you can broadcast messages via the console with the following syntax
@@ -434,22 +443,23 @@ export default (io) => (socket) => {
                     // if the user successfully authenticated let them know it all worked
                     if(socket.keyAuthSolution === member.keySolution){
                         Logger.debug("Solution is valid")
-                        let serverMemberObj = (await DCTS.Members.load(member?.publicKey)).toJSON()
-                        if(!serverMemberObj){
+                        let serverMemberObj = await DCTS.Members.load(member?.publicKey);
+
+                        if(!serverMemberObj.data.id){
                             Logger.debug("Account didnt exist yet, creating it now")
                             await createKeyAuthedMember(member)
-                            serverMemberObj = (await DCTS.Members.load(member?.publicKey)).toJSON()
-                            await successfulAuthResponse(serverMemberObj);
+                            serverMemberObj = await DCTS.Members.load(member?.publicKey)
+                            await successfulAuthResponse(serverMemberObj.toJSON());
                             return { keepExecution: false };
                         }
 
                         // if still false make it true
-                        if(serverMemberObj?.onboarding !== true){
+                        if(serverMemberObj.data.onboarding !== true){
                             serverMemberObj.setOnboarding(true);
                             await serverMemberObj.save();
                         }
 
-                        await successfulAuthResponse(serverMemberObj)
+                        await successfulAuthResponse(serverMemberObj.toJSON())
 
                         return {
                             keepExecution: false,

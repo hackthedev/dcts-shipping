@@ -7,7 +7,7 @@ function loadPlugins(){
                 let file = pluginObj.filePaths[i];
 
                 if(file.includes(`${plugin}\\main.js`) || file.includes(`${plugin}/main.js`)){
-                    loadScript(`${file}?v={{version}}`);
+                    loadScript(`${file}?v={{version}}&m=2`);
                 }
             }
         });

@@ -1,3 +1,4 @@
+import {serverconfig} from "../../../../../modules/functions/init/config.mjs";
 import DCTS from "../../../../../sdk/v1/backend/dcts_sdk.mjs"
 import {generateId} from "../../../../../modules/functions/main.mjs";
 
@@ -88,10 +89,17 @@ describe("[SDK V1] Member Builder", () => {
     });
 
     test("Load Account", async () => {
-        let response = await tryError(async () => (await DCTS.Members.load("system")).toJSON());
-        expect(response.error).toBe(null);
-        expect(response.data.id).toBe("system");
-        expect(response.data.name).toBe("System");
+        const previous = serverconfig.servermembers.system;
+        serverconfig.servermembers.system = {id: "system", name: "System"};
+        try {
+            const response = await tryError(async () => (await DCTS.Members.load("system")).toJSON());
+            expect(response.error).toBe(null);
+            expect(response.data.id).toBe("system");
+            expect(response.data.name).toBe("System");
+        } finally {
+            if (previous) serverconfig.servermembers.system = previous;
+            else delete serverconfig.servermembers.system;
+        }
     });
 
     afterAll(async() => {

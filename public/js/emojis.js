@@ -1,134 +1,110 @@
-let emojiList = [];
-let suggestionsIndex = -1;
-let matches = [];
-
-// expanding this will be ass but at least it works that way
-const twemojiIndex = [
-    {
-        group: "smileys",
-        icon: "1f600",
-        emojis: [ // char is pretty much useless, i just wanna know what emoji im editing
-            {code: "1f60a", char: "😊", name: "grinning"},
-            {code: "1f602", char: "😂", name: "joy"},
-            {code: "1f605", char: "😅", name: "sweat_smile"},
-            {code: "1f609", char: "😉", name: "wink"},
-            {code: "1f60d", char: "😍", name: "heart_eyes"},
-            {code: "1f914", char: "🤔", name: "thinking"},
-            {code: "1f601", char: "😁", name: "smile_teeth"},
-            {code: "1f60b", char: "😋", name: "yummy"},
-            {code: "1f642", char: "🙂", name: "smile"},
-            {code: "1f970", char: "🥰", name: "smile_hearts"},
-            {code: "1f60d", char: "😍", name: "smile_heart_eyes"},
-            {code: "1f61c", char: "😜", name: "smile_wink_tongue"},
-            {code: "1f92b", char: "🤫", name: "hush"},
-            {code: "1fae1", char: "🫡", name: "salute"},
-            {code: "1f607", char: "😇", name: "innocent_halo"},
-            {code: "1f972", char: "🥲", name: "sad_smile"},
-            {code: "1f928", char: "🤨", name: "questioning_raised_eyebrow"},
-            {code: "1f633", char: "😳", name: "blushing_twink"},
-            {code: "1f917", char: "🤗", name: "smiley_hug"},
-            {code: "1f60f", char: "😏", name: "smiley_smug"},
-            {code: "1f62d", char: "😭", name: "smiley_cry"},
-            {code: "1f608", char: "😈", name: "smiley_devil"},
-            {code: "1f480", char: "💀", name: "skull"},
-            {code: "1f921", char: "🤡", name: "clown"},
-            {code: "1f9d0", char: "🧐", name: "smiley_monocle"},
-            {code: "1f4a6", char: "💦", name: "sweatdrops"},
-            {code: "1f4af", char: "💯", name: "100_points"},
-            {code: "1f90f", char: "🤏", name: "hand_small_pp"},
-            {code: "1f44f", char: "👏", name: "hands_clap"},
-            {code: "1f440", char: "👀", name: "eyes_looking"},
-            {code: "1f90d", char: "🤍", name: "heart_white"},
-            {code: "2764-fe0f", char: "❤️", name: "heart"},
-        ]
-    },
-    {
-        group: "gestures",
-        icon: "1f44d",
-        emojis: [
-            {code: "1f44d", char: "👍", name: "thumbsup"},
-            {code: "1f44e", char: "👎", name: "thumbsdown"},
-            {code: "1f44b", char: "👋", name: "wave"},
-            // :D
-            {code: "1f449", char: "👉", name: "fingerright"},
-            {code: "1f44c", char: "👌", name: "nice"},
-        ]
-    },
-    {
-        group: "animals",
-        icon: "1f436",
-        emojis: [
-            {code: "1f436", char: "🐶", name: "dog"},
-            {code: "1f431", char: "🐱", name: "cat"},
-        ]
-    }
-];
+let emojiGroups = [];
+let defaultEmojis = [];
+const emojisById = new Map();
+const gifPreviews = new Map();
+let emojiRequest;
+let ac = null;
 
 function getEmojiContainerElement() {
     return document.querySelector("#emoji-box-container");
 }
 
-let emojiElement;
-let ac = null;
+function getEmojiPickerHeaderElement() {
+    return document.getElementById("emoji-box-header-container");
+}
 
 async function fetchEmojis() {
-    if (!socket || !socket.connected) return;
+    if (emojiRequest) return emojiRequest;
+    if (!socket?.connected) return;
 
-    return new Promise((resolve, reject) => {
-        socket.emit(
-            "getEmojis",
-            {id: UserManager.getID(), token: UserManager.getToken()},
-            function (response) {
-                if (response.type !== "success") {
-                    emojiList = [];
-                    registerTwEmojis();
+    emojiRequest = new Promise(resolve => {
+        const timeout = setTimeout(() => resolve(null), 10000);
 
-                    resolve(response.msg);
-                    return;
-                }
-
-                emojiList = response.data;
-
-                if (ac) {
-                    for (const e of emojiList) {
-                        if (!e.filename) continue;
-
-                        const parsed = parseEmojiFilename(e.filename);
-                        if (!parsed) continue;
-
-                        const html = `
-                            <img src="/emojis/${e.filename}" style="width:25px;height:25px;margin-right:8px;">
-                            <span>${parsed.name}</span>
-`;
-
-                        ac.addEntry(parsed.name, e, html, ":");
-                    }
-
-                    registerTwEmojis();
-                }
-
-                resolve(emojiList);
-            }
-        );
+        socket.emit("getEmojis", {
+            id: UserManager.getID(),
+            token: UserManager.getToken(),
+            includeDefaults: !defaultEmojis.length
+        }, response => {
+            clearTimeout(timeout);
+            resolve(response);
+        });
     });
 
-    function registerTwEmojis(){
-        for (const group of twemojiIndex) {
-            for (const e of group.emojis) {
-                const html = `
-                                <img src="/img/default_emojis/${e.code}.svg" style="width:25px;height:25px;margin-right:8px;">
-                                <span>${e.name}</span>
-                            `;
+    const response = await emojiRequest;
+    emojiRequest = null;
 
-                ac.addEntry(
-                    e.name,
-                    {code: e.code, name: e.name, default: true},
-                    html,
-                    ":"
-                );
+    if (!response) return;
+    if (response.defaults) defaultEmojis = response.defaults;
+
+    const custom = {name: "custom", emojis: []};
+    emojisById.clear();
+
+    for (const emoji of response.data ?? []) {
+        const parsed = parseEmojiFilename(emoji.filename);
+        if (!parsed || emojisById.has(parsed.hash)) continue;
+
+        emoji.name = parsed.name;
+        emoji.hash = parsed.hash;
+        emojisById.set(emoji.hash, emoji);
+        custom.emojis.push(emoji);
+    }
+
+    emojiGroups = custom.emojis.length ? [custom, ...defaultEmojis] : defaultEmojis;
+
+    for (const group of defaultEmojis) {
+        for (const emoji of group.emojis) {
+            for (const entry of [emoji, ...(emoji.variants ?? [])]) {
+                entry.default = true;
+                emojisById.set(entry.code, entry);
             }
         }
     }
+}
+
+function getEmojiColor(emoji) {
+    if (emoji.color) return emoji.color;
+
+    const tones = emoji.code.match(/1f3f[b-f]/g) ?? [];
+    return [...new Set(tones)].join("-");
+}
+
+function getPreferredEmoji(emoji) {
+    if (emoji.matchedVariant) return emoji.matchedVariant;
+    if (!emoji.variants) return emoji;
+
+    const color = localStorage.getItem(emoji.color ? "emoji-color" : "emoji-skin-tone");
+    if (!color) return emoji;
+
+    return emoji.variants.find(variant => getEmojiColor(variant) === color) ?? emoji;
+}
+
+function getEmojiSource(emoji) {
+    if (emoji.default) return `/img/default_emojis/${emoji.code}.svg`;
+    return `/emojis/${emoji.filename}`;
+}
+
+function searchEmojis(query) {
+    query = query.toLowerCase().trim();
+    const shortcode = query.replaceAll(" ", "_");
+
+    const names = [];
+    const matches = [];
+
+    for (const emoji of emojiGroups.flatMap(group => group.emojis)) {
+        const name = emoji.name.toLowerCase();
+        const originalColor = emoji.color && query.includes(emoji.color);
+        const match = originalColor ? {...emoji, matchedVariant: emoji} : emoji;
+
+        if (name === shortcode) names.unshift(match);
+        else if (name.startsWith(shortcode)) names.push(match);
+        else if (name.includes(shortcode) || emoji.keywords?.includes(shortcode)) matches.push(match);
+        else if (emoji.variants) {
+            const variant = emoji.variants.find(item => item.name.includes(shortcode) || item.keywords?.includes(shortcode));
+            if (variant) matches.push({...emoji, matchedVariant: variant});
+        }
+    }
+
+    return names.concat(matches);
 }
 
 function getTextBeforeCursor() {
@@ -196,7 +172,19 @@ function startEmojiAutocompleteListener() {
             return;
         }
 
-        ac.showFiltered(searchTerm, ":");
+        ac.clear();
+
+        for (const match of searchEmojis(searchTerm).slice(0, 25)) {
+            const emoji = getPreferredEmoji(match);
+            const html = `
+                <img src="${ChatTools.Sanitize.encodePlainText(getEmojiSource(emoji))}" style="width:25px;height:25px;margin-right:8px;">
+                <span>${ChatTools.Sanitize.encodePlainText(emoji.name)}</span>
+            `;
+
+            ac.addEntry(emoji.name, emoji, html, ":");
+        }
+
+        ac.showFiltered("", ":");
     });
 }
 
@@ -241,50 +229,24 @@ function insertEmoji(emojiObj, force = false) {
         quill.deleteText(trigger.start, trigger.end - trigger.start);
     }
 
-    if (emojiObj.default) {
-        quill.insertEmbed(pos, "emoji", {
-            src: `/img/default_emojis/${emojiObj.code}.svg`,
-            class: "inline-text-emoji default",
-            ["data-code"]: emojiObj.code
-        });
-    } else {
-        const parsed = parseEmojiFilename(emojiObj.filename);
-
-        quill.insertEmbed(pos, "emoji", {
-            src: `/emojis/${emojiObj.filename}`,
-            class: "inline-text-emoji",
-            ["data-filehash"]: parsed.hash
-        });
-    }
+    quill.insertEmbed(pos, "emoji", {
+        src: getEmojiSource(emojiObj),
+        class: emojiObj.default ? "inline-text-emoji default" : "inline-text-emoji",
+        [emojiObj.default ? "data-code" : "data-filehash"]: emojiObj.code ?? emojiObj.hash
+    });
 
     quill.setSelection(pos + 1);
 }
 
 function extractEmojiDetails(emojiObj) {
     if (!emojiObj) return null;
-
-    if (emojiObj.code && emojiObj.name) {
-        return [emojiObj.code, emojiObj.name];
-    }
-
-    if (typeof emojiObj.filename === "string") {
-        const dot = emojiObj.filename.lastIndexOf(".");
-        if (dot === -1) return null;
-
-        const base = emojiObj.filename.slice(0, dot);
-        const firstUnderscore = base.indexOf("_");
-        if (firstUnderscore === -1) return null;
-
-        const id = base.slice(0, firstUnderscore);
-        const name = base.slice(firstUnderscore + 1);
-
-        return [id, name];
-    }
-
-    return null;
+    return [emojiObj.code ?? emojiObj.hash, emojiObj.name];
 }
 
 function parseEmojiFilename(filename) {
+    if (!filename) return null;
+
+    filename = filename.split("/").pop();
     const dot = filename.lastIndexOf(".");
     if (dot === -1) return null;
 
@@ -298,7 +260,7 @@ function parseEmojiFilename(filename) {
     };
 }
 
-function showEmojiPicker(x, y, callback, reverseHeight = false) {
+function showEmojiPicker(x, y, callback, reverseHeight = false, gif = null) {
     var emojiBox = document.getElementById("emoji-box-container");
     if (!emojiBox) {
         emojiBox = document.createElement("div");
@@ -326,8 +288,13 @@ function showEmojiPicker(x, y, callback, reverseHeight = false) {
         closeEmojiBox();
     } else {
         emojiBox.style.display = "flex";
-        selectEmojiTab(document.getElementById("emoji-box-emojis"))
-        getEmojis(callback)
+        if (gif) {
+            selectEmojiTab(document.getElementById("emoji-box-gifs"));
+            getGifs(gif);
+        } else {
+            selectEmojiTab(document.getElementById("emoji-box-emojis"));
+            getEmojis(callback);
+        }
         emojiBox.style.position = "fixed";
 
         const margin = 8;
@@ -350,25 +317,13 @@ function showEmojiPicker(x, y, callback, reverseHeight = false) {
 }
 
 function closeEmojiBox() {
-    var emojiContainer = document.getElementById("emoji-box-container");
-    emojiContainer.style.display = "none";
+    const emojiBox = getEmojiContainerElement();
+    if (!emojiBox) return;
 
-    var emojiEntryContainer = document.getElementById("emoji-entry-container");
-    var gifEntryContainer = document.getElementById("emoji-entry-container");
-    //emojiEntryContainer.innerHTML = "";
-
-    emojiEntryContainer.style.display = "flex";
-    gifEntryContainer.style.display = "none";
-
-    var emojiTab = document.getElementById("emoji-box-emojis");
-    var gifTab = document.getElementById("emoji-box-gifs");
-
-    try {
-        emojiTab.classList.add("SelectedTab");
-        gifTab.classList.remove("SelectedTab");
-    } catch (e) {
-        console.log(e)
-    }
+    ElementLoader.stop(getEmojiPickerHeaderElement());
+    emojiBox.style.display = "none";
+    emojiBox.querySelector("#emoji-entry-container").replaceChildren();
+    clearGifContainer(emojiBox.querySelector("#gif-entry-container"));
 }
 
 function isOnlyText(html) {
@@ -380,14 +335,14 @@ function isOnlyText(html) {
     let out = "";
     for (const {segment} of segmenter.segment(temp.textContent || "")) {
         const isEmoji =
-            /\p{Extended_Pictographic}/u.test(segment) ||
+            /\p{Extended_Pictographic}|\u20e3/u.test(segment) ||
             /\p{Regional_Indicator}{2}/u.test(segment) ||
             /\p{Emoji_Presentation}/u.test(segment);
 
         if (!isEmoji) out += segment;
     }
 
-    out = out.replace(/\s+/g, "").replace(/:([a-fA-F0-9]+):/g, "");
+    out = out.replace(/\s+/g, "").replace(/:([a-fA-F0-9]+(?:-[a-fA-F0-9]+)*):/g, "");
     return out.length === 0;
 }
 
@@ -406,22 +361,20 @@ function emojiCodeToImg(str, forceSmall = false, returnSource = false) {
 
     for (const {segment} of segmenter.segment(str)) {
         const isEmoji =
-            /\p{Extended_Pictographic}/u.test(segment) ||
+            /\p{Extended_Pictographic}|\u20e3/u.test(segment) ||
             /\p{Regional_Indicator}{2}/u.test(segment) ||
             /\p{Emoji_Presentation}/u.test(segment);
 
 
         if (isEmoji) {
-            const code = Array.from(segment, c =>
+            let code = Array.from(segment, c =>
                 c.codePointAt(0).toString(16).toLowerCase()
             ).join("-");
 
-            let bypassCodes = [
-                "2122"
-            ]
-            if (bypassCodes.includes(code)) {
-                continue
-            }
+            const shortCode = code.replaceAll("-fe0f", "");
+            if (emojisById.has(shortCode)) code = shortCode;
+
+            if (code === "2122") continue;
 
             const file = code + ".svg";
             if(returnSource) return `/img/default_emojis/${file}`;
@@ -438,9 +391,11 @@ function emojiCodeToImg(str, forceSmall = false, returnSource = false) {
 
 
 async function text2Emoji(text, returnCodeOnly = false, forceSmall = false) {
+    if (!emojiGroups.length && emojiRequest) await emojiRequest;
+
     text = emojiCodeToImg(text, forceSmall);
 
-    let replacedText = text.replace(/:([a-fA-F0-9]+):/g, (match, emojiId) => {
+    let replacedText = text.replace(/:([a-fA-F0-9]+(?:-[a-fA-F0-9]+)*):/g, (match, emojiId) => {
         const emojiObject = findEmojiByID(emojiId);
         if (!emojiObject) return match;
 
@@ -450,14 +405,11 @@ async function text2Emoji(text, returnCodeOnly = false, forceSmall = false) {
             return `<img title="${emojiObject.name}" data-code="${emojiObject.code}" onerror="this.src='/img/error.png'" class="inline-text-emoji ${sendBigEmoji} default" src="/img/default_emojis/${emojiObject.code}.svg">`;
         }
 
-        const parsed = parseEmojiFilename(emojiObject.filename);
-        if (!parsed) return match;
-
-        return `<img title="${parsed.name}"
-            data-filehash="${parsed.hash}"
+        return `<img title="${ChatTools.Sanitize.encodePlainText(emojiObject.name)}"
+            data-filehash="${emojiObject.hash}"
             onerror="this.src='/img/error.png'"
             class="inline-text-emoji ${sendBigEmoji}"
-            src="/emojis/${emojiObject.filename}">`;
+            src="${ChatTools.Sanitize.encodePlainText(getEmojiSource(emojiObject))}">`;
     });
 
     if (!forceSmall && isOnlyText(replacedText)) {
@@ -471,50 +423,21 @@ async function text2Emoji(text, returnCodeOnly = false, forceSmall = false) {
 }
 
 function findEmojiByID(emojiId) {
-    const custom = emojiList.find(e => {
-        const p = parseEmojiFilename(e.filename);
-        return p && p.hash === emojiId;
-    });
-
-    if (custom) return custom;
-
-    for (const group of twemojiIndex) {
-        const match = group.emojis.find(e => e.code === emojiId);
-        if (match) return match;
-    }
-
-    return null;
+    return emojisById.get(emojiId) ?? null;
 }
 
-function hasEmojiInContainer(emojiHash) {
-    let emojiEntries = getEmojiContainerElement()?.querySelectorAll(`.emoji-entry`);
-    return [...emojiEntries].some(e => e.getAttribute("data-hash") === emojiHash);
-}
-
-function removeUnusedEmojisFromContainer(emojiResponseData) {
-    let allListedEmojis = getEmojiContainerElement()?.querySelectorAll(`.emoji-entry`);
-    if (allListedEmojis) allListedEmojis = [...allListedEmojis];
-    if (allListedEmojis && emojiResponseData?.data) {
-        let removedEmojis = allListedEmojis.filter(emoji => {
-            !emojiResponseData.data.find(e => e.filename.split("_")[0] === emoji.getAttribute("data-hash")) &&
-            emoji.getAttribute("data-default") == null
-        });
-        removedEmojis.forEach(emoji => emoji.remove());
-    }
-}
-
-
-async function queryGifSearch(search) {
+async function queryGifSearch(search, page, settings) {
     return new Promise(resolve => {
         socket.emit("searchGif", {
             id: UserManager.getID(),
             token: UserManager.getToken(),
-            search
+            search,
+            page,
+            enableSensitive: settings.enableSensitiveGifs.value,
+            enableNSFW: settings.enableNSFWGifs.value
         }, function (response) {
             if (!response.error) {
-                console.log("Response", response);
-                resolve(response?.gifs);
-
+                resolve(response);
             } else {
                 showSystemMessage({
                     title: response.error || "",
@@ -524,29 +447,11 @@ async function queryGifSearch(search) {
                     type: response.type,
                     duration: 1000
                 });
-                resolve(response?.error);
+                resolve({gifs: []});
             }
         });
     })
 }
-
-function listenForGifSearch() {
-    var gifSearchbarInput = document.getElementById("gif-searchbar-input");
-
-    // basically what we're doing here is waiting for the user to input something and once done we
-    // will search for the stuff instead of instantly searching for something
-    let gifSearchTimeout;
-    gifSearchbarInput.addEventListener("input", async function () {
-        clearTimeout(gifSearchTimeout);
-
-        gifSearchTimeout = setTimeout(async () => {
-            const query = gifSearchbarInput.value
-            let gifs = await queryGifSearch(query);
-            await displayGifsInPicker(gifs)
-        }, 1000);
-    });
-}
-
 
 function selectEmojiTab(element) {
     var parentnode = element.parentNode.children;
@@ -571,321 +476,959 @@ function sendGif(url) {
 }
 
 
-function changeGIFSrc(url, element) {
-    element.src = url;
-}
+async function waitForPickerImages(container, onProgress = null) {
+    const images = container.querySelectorAll("img");
+    let loaded = 0;
 
-function getGifEntryListElement(){
-    return document.querySelector("#gif-entry-container .gif-entries") ?? null;
-}
-
-function clearGifContainer() {
-    let search = document.getElementById("gif-searchbar-input");
-    document.getElementById("gif-entry-container").innerHTML =
-        `<div id="gif-searchbar">
-            <input autocomplete="off" id="gif-searchbar-input" placeholder="Search anything, then press enter" type="text" value="${search?.value ? search?.value : ""}">
-        </div>
-        
-        <div class="gif-entries-scroll">
-            <div class="gif-entries"></div>
-        </div>
-        `;
-    listenForGifSearch();
-}
-
-async function getGifs() {
-    var gifEntryContainer = document.getElementById("gif-entry-container");
-    var emojiEntryContainer = document.getElementById("emoji-entry-container");
-
-    emojiEntryContainer.style.display = "none"
-    gifEntryContainer.style.display = "flex"
-
-    let gifs = await queryGifSearch();
-    await displayGifsInPicker(gifs);
-}
-
-async function waitForGifs(container) {
-    // pretty fine shit
-    // https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/decode
-    const images = [...container.querySelectorAll("img")];
-
-    await Promise.all(images.map(async img => {
-        if (img.complete) return;
-
+    await Promise.allSettled([...images].map(async image => {
         try {
-            await img.decode();
-        } catch {}
+            await image.decode();
+        } finally {
+            loaded++;
+            if (onProgress) onProgress(loaded / images.length * 100);
+        }
     }));
 }
 
-function getEmojiPickerHeaderElement(){
-    return document.querySelector("#emoji-box-header-container") ?? null;
-}
+function loadPickerEntries(container, loadPage, displayPage = batch => container.appendChild(batch)) {
+    container.replaceChildren();
 
-async function displayGifsInPicker(gifs){
-    if(!gifs) throw new Error("No gifs provided!")
-    clearGifContainer()
+    let page = 0;
+    let loading = false;
 
-    if(Object.keys(gifs ?? {})?.length > 0){
-        // hide shit to prevent the weird loading from happening
-        let gifEntryListElement = getGifEntryListElement();
-        if(!gifEntryListElement) throw new Error("No gif container element found!");
+    async function loadMore() {
+        if (loading || !container.isConnected) return;
+        loading = true;
 
-        await ChatTools.Dom.hideElement(gifEntryListElement);
-        ElementLoader.start(getEmojiPickerHeaderElement(), {
-            speed: 10,
-            barWidth: 30,
-            style: "marquee"
-        })
+        const batch = document.createDocumentFragment();
+        const hasMore = await loadPage(batch, page);
+        if (!container.isConnected || container.infiniteLoad !== loadMore) return;
 
-        for (let gif of gifs) {
-            let gifHost = gif?.host ?? "gifs.dcts.community";
-            let gifUrl = `https://${gifHost}/upload/${gif.fileHash}`;
-            let cleanUrl = ChatTools.Sanitize.stripHTML(gifUrl);
-
-            let isNSFW = gif.isNSFW;
-            let isSensitive = gif.isSensitive;
-
-            gifEntryListElement.insertAdjacentHTML("beforeend", `                    
-                <div class="gif-entry-wrapper ${isNSFW ? "nsfw": ""} ${isSensitive ? "sensitive": ""}">
-                    <img class="gif-entry ${isNSFW ? "nsfw": ""} ${isSensitive ? "sensitive": ""}"
-                    onclick="sendGif('${cleanUrl}')" src="${cleanUrl}"
-                    data-src="${cleanUrl}"
-                    >
-                     ${(isNSFW || isSensitive) ? `
-                        <span class="notice ${isNSFW ? "nsfw" : "sensitive"}">
-                            ${isNSFW ? "NSFW" : "Sensitive"}
-                        </span>
-                    ` : ""}
-                </div>                    
-            `);
-
-            await waitForGifs(gifEntryListElement);
+        const empty = !batch.childElementCount;
+        if (!empty) {
+            await displayPage(batch);
+            if (container.infiniteLoad !== loadMore) return;
+        } else if (!container.childElementCount && !hasMore) {
+            container.textContent = "No results found";
         }
 
-        ElementLoader.stop(getEmojiPickerHeaderElement())
-        await ChatTools.Dom.showElement(gifEntryListElement)
+        page++;
+        loading = false;
 
-        requestAnimationFrame(() => {
-            var gifSearchbarInput = document.getElementById("gif-searchbar-input");
-            focusElementInput(gifSearchbarInput)
-            Clock.stop("gifSearch")
-        })
+        if (!hasMore) {
+            container.infiniteLoad = null;
+        } else if (empty || (container.clientHeight && ChatTools.Scroll.isScrolledToBottom(container, container.scrollTop ? 120 : 0))) {
+            await loadMore();
+        }
+    }
+
+    ChatManager.registerMessageInfiniteLoad(container, loadMore, "bottom");
+    return loadMore();
+}
+
+function clearGifContainer(container) {
+    container.querySelector(".gif-upload-form")?.reset();
+    let expires = Date.now() + 5 * 60_000;
+
+    for (let image of container.querySelectorAll(".gif-entries:nth-child(-n+2) img.gif-entry")) {
+        if (!image.naturalWidth) continue;
+
+        image.remove();
+        gifPreviews.set(image.dataset.originalUrl, {image, expires});
+    }
+
+    while (gifPreviews.size > 40) {
+        gifPreviews.delete(gifPreviews.keys().next().value);
+    }
+
+    container.replaceChildren();
+}
+
+const gifStarIcon = Icon.display("star");
+const gifUploadIcon = Icon.display("download");
+
+function getGifFromUrl(url) {
+    try {
+        const target = new URL(url);
+        if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return null;
+        const match = target.pathname.match(/^\/upload\/([a-f0-9]{64})(?:_preview|_medium)?(?:\.gif)?$/i);
+        if (target.origin === ChatManager.gifServer && match) return {fileHash: match[1].toLowerCase()};
+        if (/\.gif$/i.test(target.pathname)) return {url: target.href, name: target.pathname.split("/").pop()};
+    } catch {}
+    return null;
+}
+
+function getGifUrl(gif) {
+    if (gif.url) return gif.url;
+    const server = gif.host ? `https://${gif.host}` : ChatManager.gifServer;
+    return ChatTools.Sanitize.stripHTML(`${server}/upload/${gif.fileHash}`);
+}
+
+function getSavedGifs(key) {
+    try {
+        const gifs = JSON.parse(localStorage.getItem(key) ?? "[]");
+        return new Map(gifs.filter(gif => gif?.url ? getGifFromUrl(gif.url) : gif?.fileHash)
+            .map(gif => [getGifUrl(gif), gif]));
+    } catch {
+        return new Map();
     }
 }
 
-async function getEmojis(callback = null) {
-    var emojiContainer = getEmojiContainerElement()
-    var emojiEntryContainer = document.getElementById("emoji-entry-container");
-    var gifEntryContainer = document.getElementById("gif-entry-container");
-    gifEntryContainer.innerHTML = "";
-    gifEntryContainer.style.display = "none"
+function getGifType(gif) {
+    return gif.isNSFW ? "NSFW" : gif.isSensitive ? "Sensitive" : null;
+}
 
-    let emojiEntries = emojiContainer.querySelectorAll(".emoji-entry")
-    emojiEntries.forEach(emoji => {
-        let clone = emoji.cloneNode(true);
-        emoji.replaceWith(clone);
-    })
+function isGifEnabled(gif, settings) {
+    const type = getGifType(gif);
+    return !type || settings[`enable${type}Gifs`].value;
+}
 
-    socket.emit("getEmojis", {id: UserManager.getID(), token: UserManager.getToken()}, async function (response) {
-        emojiEntryContainer.style.display = "flex";
+function createGifEntry(gif, settings) {
+    if (!isGifEnabled(gif, settings)) return null;
 
-        let groupBar = emojiEntryContainer.querySelector(".emoji-group-bar");
-        if (!groupBar) {
-            groupBar = document.createElement("div");
-            groupBar.className = "emoji-group-bar";
-            emojiEntryContainer.prepend(groupBar);
+    const type = getGifType(gif);
+    const url = getGifUrl(gif);
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "gif-entry-wrapper";
+
+    let cached = gifPreviews.get(url);
+    gifPreviews.delete(url);
+
+    let image = cached?.image;
+    if (!image || cached.expires <= Date.now()) {
+        image = document.createElement("img");
+        image.className = "gif-entry";
+        image.referrerPolicy = "no-referrer";
+        image.src = ChatManager.proxyUrl(gif.url ? url : `${url}_preview`);
+        image.dataset.proxied = "1";
+        image.dataset.originalUrl = url;
+        image.onclick = () => sendGif(url);
+    }
+
+    wrapper.appendChild(image);
+
+    if (type && settings[`blur${type}Gifs`].value) {
+        wrapper.classList.add(type.toLowerCase());
+
+        const notice = document.createElement("span");
+        notice.className = `notice ${type.toLowerCase()}`;
+        notice.textContent = type;
+        wrapper.appendChild(notice);
+    }
+
+    return wrapper;
+}
+
+window.addEventListener("storage", event => {
+    if (ChatManager.Settings.options[event.key]?.section !== "media") return;
+
+    const input = document.getElementById("gif-searchbar-input");
+    if (!input) return;
+
+    clearGifContainer(document.querySelector("#gif-entry-container .gif-entries-scroll"));
+    input.oninput();
+});
+
+function addGifActions(entry, gif, saved, query, onChange, openUpload) {
+    const storageKey = "savedGifs." + UserManager.getID();
+    saved ??= getSavedGifs(storageKey);
+    const url = getGifUrl(gif);
+    const star = document.createElement("button");
+    star.type = "button";
+    star.className = "gif-star";
+    star.innerHTML = gifStarIcon;
+    star.dataset.gifUrl = url;
+
+    function updateStar(star, active) {
+        star.setAttribute("aria-pressed", active);
+        star.title = active ? "Remove from saved GIFs" : "Save GIF";
+        star.setAttribute("aria-label", star.title);
+    }
+
+    updateStar(star, saved.has(url));
+    star.onclick = event => {
+        event.stopPropagation();
+        const gifs = getSavedGifs(storageKey);
+        if (!gifs.delete(url)) {
+            const {fileHash, host, isSensitive, isNSFW, name, title, tags} = gif;
+            gifs.set(url, {url: gif.url, fileHash, host, isSensitive, isNSFW, name, title, tags, query});
         }
-        groupBar.innerHTML = "";
 
-        let searchWrap = emojiEntryContainer.querySelector(".emoji-search-wrap");
-        if (!searchWrap) {
-            searchWrap = document.createElement("div");
-            searchWrap.className = "emoji-search-wrap";
-            const searchInput = document.createElement("input");
-            searchInput.className = "emoji-search-input";
-            searchInput.type = "text";
-            searchInput.placeholder = "search emojis...";
-            searchWrap.appendChild(searchInput);
-            groupBar.parentNode ? emojiEntryContainer.insertBefore(searchWrap, groupBar.nextSibling) : emojiEntryContainer.prepend(searchWrap);
-        }
-        const searchInput = searchWrap.querySelector(".emoji-search-input");
-        searchInput.value = "";
-        setTimeout(() => searchInput.focus(), 50);
-
-        const customTab = document.createElement("div");
-        customTab.className = "emoji-group-tab active";
-        customTab.setAttribute("data-group", "custom");
-        customTab.title = "custom";
-
-        const customIcon = document.createElement("img");
-        customIcon.src = "/img/default_pfp.png";
-        customIcon.className = "emoji-group-icon";
-        customTab.appendChild(customIcon);
-        groupBar.appendChild(customTab);
-
-        for (const group of twemojiIndex) {
-            const tab = document.createElement("div");
-            tab.className = "emoji-group-tab";
-            tab.setAttribute("data-group", group.group);
-            tab.title = group.group;
-
-            const icon = document.createElement("img");
-            icon.src = `/img/default_emojis/${group.icon}.svg`;
-            icon.className = "emoji-group-icon";
-            tab.appendChild(icon);
-            groupBar.appendChild(tab);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...gifs.values()]));
+        } catch {
+            showSystemMessage({title: "Couldn't update saved GIFs", type: "error", duration: 3000});
+            return;
         }
 
-        let contentContainer = emojiEntryContainer.querySelector(".emoji-group-content");
-        if (!contentContainer) {
-            contentContainer = document.createElement("div");
-            contentContainer.className = "emoji-group-content";
-            emojiEntryContainer.appendChild(contentContainer);
+        for (const button of document.querySelectorAll(".gif-star")) {
+            if (button.dataset.gifUrl === url) updateStar(button, gifs.has(url));
         }
-        contentContainer.innerHTML = "";
+        onChange?.();
+    };
+    const upload = document.createElement("button");
+    upload.type = "button";
+    upload.className = "gif-upload";
+    upload.innerHTML = gifUploadIcon;
+    upload.title = "Upload GIF";
+    upload.setAttribute("aria-label", upload.title);
+    upload.onclick = event => {
+        event.stopPropagation();
+        if (openUpload) return openUpload(gif);
+        const rect = upload.getBoundingClientRect();
+        closeEmojiBox();
+        showEmojiPicker(rect.right, rect.bottom, null, false, gif);
+    };
 
-        const customSection = document.createElement("div");
-        customSection.className = "emoji-section";
-        customSection.setAttribute("data-group", "custom");
+    const actions = document.createElement("span");
+    actions.className = "gif-actions";
+    actions.ondblclick = event => event.stopPropagation();
+    actions.append(upload, star);
+    entry.appendChild(actions);
+}
 
-        // only if custom emojis are available.
-        // ignore error to display default ones
-        if(response?.data) {
-            for (let emoji of response?.data.reverse()) {
-                const base = emoji.filename.replace(/\.[^/.]+$/, "");
-                const parts = base.split("_");
+function initGifEmbed(image) {
+    const gif = getGifFromUrl(image.dataset.originalUrl);
+    if (!gif || image.parentElement?.classList.contains("gif-embed")) return;
 
-                let parsed = parseEmojiFilename(emoji.filename)
-                const emojiId = parsed.hash;
-                const emojiName = parsed.name;
+    const entry = document.createElement("span");
+    entry.className = "gif-embed";
+    image.replaceWith(entry);
+    entry.appendChild(image);
+    addGifActions(entry, gif);
+}
 
-                if (hasEmojiInContainer(emojiId)) {
-                    let existingEmojiElement = contentContainer.querySelector(`.emoji-entry[data-hash="${emojiId}"]`);
-                    if (existingEmojiElement) registerEmojiCallback(existingEmojiElement, emoji);
-                    continue;
-                }
+function getGifChannel() {
+    if (typeof sendMessageToServer !== "function" || !UserManager.getChannel() || !UserManager.getCategory()) return null;
+    return JSON.stringify([UserManager.getID(), UserManager.getGroup(), UserManager.getCategory(), UserManager.getChannel()]);
+}
 
-                const entry = document.createElement("div");
-                entry.className = "emoji-entry";
-                entry.setAttribute("data-hash", emojiId);
-                entry.title = emojiName;
+function setupGifTags(form) {
+    const editor = form.querySelector(".gif-tags");
+    const input = editor.querySelector("input");
+    const count = editor.querySelector("small");
+    const tags = new Set();
+    const maxTags = 20;
 
-                const imgWrap = document.createElement("div");
-                imgWrap.className = "emoji-img";
+    function updateCount() {
+        count.textContent = tags.size + " / " + maxTags;
+        input.setCustomValidity("");
+    }
 
-                const img = document.createElement("img");
-                img.className = "emoji";
-                img.src = `/emojis/${emoji.filename}`;
-
-                imgWrap.appendChild(img);
-                entry.appendChild(imgWrap);
-                registerEmojiCallback(entry, emoji);
-                customSection.appendChild(entry);
+    function addTag() {
+        const tag = input.value.trim().toLowerCase();
+        if (tag && !tags.has(tag)) {
+            if (tags.size >= maxTags || tag.length > 64 || tag.includes(",")) {
+                input.setCustomValidity(tags.size >= maxTags ? "Use up to 20 tags." :
+                    tag.length > 64 ? "Use up to 64 characters per tag." : "Press Enter after each tag.");
+                input.reportValidity();
+                return false;
             }
-            contentContainer.appendChild(customSection);
+
+            tags.add(tag);
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = tag + " ×";
+            button.setAttribute("aria-label", "Remove " + tag);
+            button.onclick = event => {
+                event.stopPropagation();
+                tags.delete(tag);
+                button.remove();
+                updateCount();
+                input.focus();
+            };
+            input.before(button);
+        }
+        input.value = "";
+        updateCount();
+        return true;
+    }
+
+    input.oninput = () => input.setCustomValidity("");
+    input.onkeydown = event => {
+        if (event.isComposing) return;
+        if (event.key === "Backspace" && !input.value) input.previousElementSibling?.click();
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        addTag();
+    };
+    form.addEventListener("reset", () => {
+        tags.clear();
+        editor.querySelectorAll("button").forEach(button => button.remove());
+        updateCount();
+    });
+    updateCount();
+    return {tags, addTag};
+}
+
+function setupGifUpload(container, embed) {
+    const form = container.querySelector(".gif-upload-form");
+    const picker = form.querySelector("input[type=file]");
+    const choose = form.querySelector(".gif-choose");
+    const preview = choose.querySelector("img");
+    const name = choose.querySelector("span");
+    const tagEditor = form.querySelector(".gif-tags");
+    const {tags, addTag} = setupGifTags(form);
+    const status = form.querySelector("[role=status]");
+    const progress = form.querySelector(".gif-upload-progress");
+    const submit = form.querySelector("button[type=submit]");
+    let channel;
+    const back = form.querySelector(".gif-back");
+    let file;
+    let request;
+    let download;
+    let attachmentUpload;
+
+    function openUpload(gif) {
+        channel = embed ? null : getGifChannel();
+        submit.textContent = channel ? "Upload & Send" : "Upload";
+        form.querySelector("strong").textContent = channel ? "Send GIF to this channel" : "Upload GIF";
+        form.querySelector(".gif-attachment-note").hidden = !channel;
+        form.hidden = false;
+        if (gif) loadGif(gif);
+        else choose.focus();
+    }
+
+    function resetPreview() {
+        if (preview.src) URL.revokeObjectURL(preview.src);
+        preview.removeAttribute("src");
+        preview.hidden = true;
+        name.textContent = "Choose or drop a GIF";
+        file = null;
+        submit.disabled = true;
+        submit.hidden = false;
+        download?.abort();
+        download = null;
+        status.textContent = "";
+    }
+
+    function chooseFile(selected) {
+        if (!selected || request) return;
+        resetPreview();
+        tagEditor.disabled = false;
+        if (!selected.size || (selected.type ? selected.type !== "image/gif" : !/\.gif$/i.test(selected.name))) {
+            status.textContent = "Choose a non-empty GIF file.";
+            return;
         }
 
-        for (const group of twemojiIndex) {
-            const section = document.createElement("div");
-            section.className = "emoji-section";
-            section.setAttribute("data-group", group.group);
-            section.style.display = "none";
+        file = selected;
+        preview.src = URL.createObjectURL(file);
+        preview.hidden = false;
+        name.textContent = file.name + " · " + Math.ceil(file.size / 1024) + " KB";
+        submit.disabled = false;
+    }
 
-            for (const e of group.emojis) {
-                const entry = document.createElement("div");
-                entry.className = "emoji-entry";
-                entry.setAttribute("data-default", "1");
-                entry.setAttribute("data-name", e.name);
-                entry.title = e.name;
+    function updateProgress(target, percent) {
+        const label = "Uploading to " + target;
+        progress.setAttribute("aria-label", label);
+        if (percent == null) progress.removeAttribute("aria-valuenow");
+        else progress.setAttribute("aria-valuenow", percent);
+        ElementLoader.setValue(progress, percent);
+        status.textContent = percent == null ? label + "…" : label + " · " + percent + "%";
+    }
 
-                const imgWrap = document.createElement("div");
-                imgWrap.className = "emoji-img";
+    function setUploading(active) {
+        choose.disabled = active;
+        tagEditor.disabled = active;
+        submit.disabled = active;
+        back.textContent = active ? "Cancel" : "Back";
+        progress.hidden = !active;
+        if (active) {
+            ElementLoader.start(progress, {style: "linear", color: "currentColor", height: 4});
+            updateProgress("GiFz", null);
+        } else {
+            ElementLoader.stop(progress);
+            request = null;
+            attachmentUpload = null;
+        }
+    }
 
-                const img = document.createElement("img");
-                img.className = "emoji";
-                img.src = `/img/default_emojis/${e.code}.svg`;
-                imgWrap.appendChild(img);
-                entry.appendChild(imgWrap);
+    container.querySelector("#gif-searchbar .gif-upload").onclick = () => openUpload();
+    form.onreset = () => {
+        embed = null;
+        request?.abort();
+        attachmentUpload?.abort();
+        setUploading(false);
+        resetPreview();
+        form.hidden = true;
+        container.querySelector(".gif-upload").focus();
+    };
+    choose.onclick = () => picker.click();
+    picker.onchange = () => {
+        chooseFile(picker.files[0]);
+        picker.value = "";
+    };
+    form.ondragover = event => event.preventDefault();
+    form.ondrop = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        chooseFile(event.dataTransfer.files[0]);
+    };
 
-                entry.addEventListener("click", () => {
-                    if (typeof callback === "function") {
-                        callback({code: e.code, name: e.name, default: true});
-                        closeEmojiBox();
-                    } else {
-                        const sel = quill.getSelection(true);
-                        quill.insertEmbed(sel.index, "emoji", {
-                            src: `/img/default_emojis/${e.code}.svg`,
-                            class: "inline-text-emoji default",
-                            ["data-code"]: e.code
-                        });
-                        quill.setSelection(sel.index + 1);
-                        if (!MobilePanel.isMobile()) focusEditor();
-                        getEmojiContainerElement().style.display = "none";
-                    }
-                });
+    async function loadGif(gif) {
+        status.textContent = "Loading GIF…";
+        const controller = new AbortController();
+        download = controller;
+        try {
+            const response = await fetch(ChatManager.proxyUrl(getGifUrl(gif)), {
+                signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer"
+            });
+            if (!response.ok) throw new Error();
+            const blob = await response.blob();
+            const signature = await blob.slice(0, 6).text();
+            if (controller.signal.aborted) return;
+            if (signature !== "GIF87a" && signature !== "GIF89a") throw new Error();
+            chooseFile(new File([blob], "image.gif", {type: "image/gif"}));
+        } catch {
+            if (!controller.signal.aborted) status.textContent = "Couldn’t load this GIF. Choose a file instead.";
+        }
+    }
 
-                section.appendChild(entry);
+    if (embed) openUpload(embed);
+
+    form.onsubmit = event => {
+        event.preventDefault();
+        if (request || !file || submit.hidden || !addTag()) return;
+
+        if (channel && channel !== getGifChannel()) {
+            status.textContent = "Channel changed. Reopen the upload in the right channel.";
+            return;
+        }
+
+        const url = new URL("/upload", ChatManager.gifServer);
+        if (tags.size) url.searchParams.set("tags", [...tags].join(","));
+
+        request = new XMLHttpRequest();
+        request.open("POST", url);
+        request.responseType = "json";
+        request.timeout = 120000;
+        const upload = request;
+        request.upload.onprogress = event => {
+            if (request === upload && event.lengthComputable && event.total) {
+                updateProgress("GiFz", Math.round(event.loaded / event.total * 100));
             }
-            contentContainer.appendChild(section);
-        }
-
-        searchInput.addEventListener("input", () => {
-            const query = searchInput.value.toLowerCase().trim();
-
-            if (!query) {
-                groupBar.style.display = "";
-                const activeGroup = groupBar.querySelector(".emoji-group-tab.active")?.getAttribute("data-group") || "custom";
-                contentContainer.querySelectorAll(".emoji-section").forEach(s => {
-                    s.style.display = s.getAttribute("data-group") === activeGroup ? "flex" : "none";
-                    s.classList.remove("emoji-section-search");
-                });
-                contentContainer.querySelectorAll(".emoji-entry").forEach(e => e.style.display = "");
+        };
+        request.onerror = request.ontimeout = () => {
+            setUploading(false);
+            status.textContent = "Couldn’t reach GiFz. Try again.";
+        };
+        request.onload = async () => {
+            if (request !== upload) return;
+            const result = upload.response;
+            if (upload.status !== 200 || !result?.ok) {
+                setUploading(false);
+                status.textContent = result?.error || (upload.status === 413 ? "File too large." : "Upload failed. Try again.");
                 return;
             }
 
-            groupBar.style.display = "none";
-            contentContainer.querySelectorAll(".emoji-section").forEach(s => {
-                s.style.display = "";
-                s.classList.add("emoji-section-search");
-            });
-
-            contentContainer.querySelectorAll(".emoji-entry").forEach(entry => {
-                const name = (entry.title || entry.getAttribute("data-name") || "").toLowerCase();
-                entry.style.display = name.includes(query) ? "" : "none";
-            });
-        });
-
-        groupBar.addEventListener("click", (ev) => {
-            const tab = ev.target.closest(".emoji-group-tab");
-            if (!tab) return;
-
-            const groupName = tab.getAttribute("data-group");
-
-            groupBar.querySelectorAll(".emoji-group-tab").forEach(t => t.classList.remove("active"));
-            tab.classList.add("active");
-
-            searchInput.value = "";
-            contentContainer.querySelectorAll(".emoji-entry").forEach(e => e.style.display = "");
-            contentContainer.querySelectorAll(".emoji-section").forEach(s => {
-                s.style.display = s.getAttribute("data-group") === groupName ? "flex" : "none";
-            });
-        });
-
-        removeUnusedEmojisFromContainer(response);
-    });
-
-
-    function registerEmojiCallback(element, emojiObj) {
-        element.addEventListener("click", async () => {
-            if (!callback) {
-                insertEmoji(emojiObj, true);
-                focusEditor();
-            } else {
-                await callback(emojiObj);
+            const validHash = /^[a-f0-9]{64}$/.test(result.hash);
+            const pending = validHash && result.status === "pending";
+            const approved = validHash && result.status === "approved";
+            if (embed && (pending || approved)) {
+                closeEmojiBox();
+                showSystemMessage({
+                    title: result.exists ? "Already uploaded to GiFz" : "Uploaded to GiFz",
+                    text: pending ? "Awaiting approval." : ""
+                });
+                return;
             }
 
-            if (getEmojiContainerElement()) getEmojiContainerElement().style.display = "none";
-        }, {once: true});
+            let notice = result.exists ? "Already uploaded to GiFz." : "Uploaded to GiFz.";
+            if (pending) notice += " Awaiting approval.";
+            if (!pending && !approved) notice = "This GIF isn’t available for sharing.";
+
+            try {
+                if (!channel || (!approved && !pending)) return;
+                if (channel !== getGifChannel()) {
+                    notice = "Channel changed. GIF not sent.";
+                    return;
+                }
+
+                let link;
+                if (pending) {
+                    // GiFz links only work after approval
+                    attachmentUpload = new AbortController();
+                    updateProgress("DCTS", null);
+                    const attachment = await ChatManager.uploadFile([file], "upload", {
+                        signal: attachmentUpload.signal,
+                        onProgress: percent => {
+                            if (request === upload) updateProgress("DCTS", percent);
+                        }
+                    });
+                    if (!attachment?.ok || !/^\/upload\/[a-f0-9]{64}\.gif$/i.test(attachment.path)) {
+                        notice += " DCTS upload failed.";
+                        return;
+                    }
+                    link = new URL(attachment.path, location.origin).href;
+                } else {
+                    link = getGifUrl({fileHash: result.hash});
+                }
+
+                if (request !== upload) return;
+                if (channel !== getGifChannel()) {
+                    notice = "Channel changed. GIF not sent.";
+                    return;
+                }
+
+                ElementLoader.setValue(progress, 100);
+                progress.setAttribute("aria-valuenow", "100");
+                status.textContent = "Sending GIF…";
+                const sent = await sendMessageToServer(UserManager.getID(), UserManager.getUsername(), UserManager.getPFP(), link, true, {standalone: true});
+                if (!sent) {
+                    notice += " Couldn’t send the GIF.";
+                    return;
+                }
+                if (result.exists) {
+                    showSystemMessage({
+                        title: "Already uploaded to GiFz",
+                        text: pending ? "Awaiting approval. Sent as a DCTS attachment." : "Sent the existing GIF.",
+                        type: "neutral"
+                    });
+                }
+                if (request === upload) closeEmojiBox();
+            } catch {
+                notice += " Couldn’t send the GIF.";
+            } finally {
+                if (request === upload) {
+                    setUploading(false);
+                    submit.hidden = true;
+                    tagEditor.disabled = true;
+                    status.textContent = notice;
+                }
+            }
+        };
+
+        setUploading(true);
+        request.send(file);
+    };
+    return openUpload;
+}
+
+const pickerSearchIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="10.5" cy="10.5" r="7.5"/>
+    <path d="m16 16 5 5"/>
+</svg>`;
+
+function getGifs(gif = null) {
+    const header = getEmojiPickerHeaderElement();
+    const gifContainer = document.getElementById("gif-entry-container");
+    getEmojiContainerElement().querySelector(".emoji-variants")?.remove();
+    document.getElementById("emoji-entry-container").style.display = "none";
+    gifContainer.style.display = "flex";
+
+    let existingSearch = gifContainer.querySelector("#gif-searchbar-input");
+    if (existingSearch) {
+        gifContainer.querySelector(".gif-upload-form").reset();
+        return existingSearch.focus();
     }
+
+    gifContainer.innerHTML = `
+        <form class="gif-upload-form" hidden>
+            <strong>Upload GIF</strong>
+            <span>GiFz records your IP and publishes approved GIFs.<span class="gif-attachment-note" hidden> Pending GIFs are sent as DCTS attachments.</span></span>
+            <input type="file" accept="image/gif,.gif" hidden>
+            <button type="button" class="gif-choose">
+                <img alt="" hidden>
+                <span>Choose or drop a GIF</span>
+            </button>
+            <fieldset class="gif-tags" aria-label="Optional GIF tags">
+                <input type="text" aria-label="GIF tags" placeholder="Add a tag and press Enter" autocomplete="off" enterkeyhint="enter">
+                <small></small>
+            </fieldset>
+            <div class="gif-upload-progress" role="progressbar" hidden></div>
+            <div role="status"></div>
+            <div class="gif-upload-actions">
+                <button type="reset" class="gif-back">Back</button>
+                <button type="submit" disabled>Upload</button>
+            </div>
+        </form>
+
+        <div id="gif-searchbar">
+            <label class="picker-search">
+                ${pickerSearchIcon}
+                <input autocomplete="off" id="gif-searchbar-input" placeholder="Search GIFs" type="search" aria-label="Search GIFs">
+            </label>
+            <div class="gif-header-actions">
+                <button type="button" class="gif-upload" title="Upload GIF" aria-label="Upload GIF">
+                    ${gifUploadIcon}
+                </button>
+                <button type="button" class="gif-saved" aria-pressed="false" title="Saved GIFs" aria-label="Saved GIFs">
+                    ${gifStarIcon}
+                </button>
+            </div>
+        </div>
+
+        <div class="gif-entries-scroll"></div>
+    `;
+
+    const openUpload = setupGifUpload(gifContainer, gif);
+    const input = gifContainer.querySelector("#gif-searchbar-input");
+    const results = gifContainer.querySelector(".gif-entries-scroll");
+    const savedButton = gifContainer.querySelector(".gif-saved");
+    const storageKey = `savedGifs.${UserManager.getID()}`;
+    let savedOnly = false;
+    let searchTimeout;
+    let request = 0;
+
+    async function displayGifsInPicker(batch) {
+        if (!results.childElementCount) {
+            results.innerHTML = `
+                <div class="gif-column"></div>
+                <div class="gif-column"></div>
+            `;
+        }
+
+        const columns = Array.from(results.children, column => ({
+            element: column,
+            height: column.offsetHeight,
+            list: document.createElement("div")
+        }));
+
+        const width = columns[0].element.clientWidth;
+        const gap = parseFloat(getComputedStyle(results).columnGap) || 0;
+
+        for (const image of batch.querySelectorAll("img")) {
+            if (!image.naturalWidth) continue;
+
+            const column = columns[0].height <= columns[1].height ? columns[0] : columns[1];
+
+            column.list.appendChild(image.parentElement);
+            column.height += width * image.naturalHeight / image.naturalWidth + gap;
+        }
+
+        await Promise.all(columns.map(async column => {
+            if (!column.list.childElementCount) return;
+
+            column.list.className = "gif-entries";
+            await ChatTools.Dom.hideElement(column.list, 0);
+            await ChatTools.Dom.showElement(column.list, 0);
+
+            column.element.appendChild(column.list);
+        }));
+    }
+
+    function search() {
+        if (!input.isConnected) return;
+
+        const query = input.value.trim();
+        const settings = ChatManager.Settings.getOptions("media");
+        const saved = getSavedGifs(storageKey);
+        const seen = new Set();
+        let allGifs;
+
+        clearGifContainer(results);
+        if (savedOnly) {
+            const term = query.toLowerCase();
+            const gifs = [...saved.values()].reverse().filter(gif => {
+                if (!isGifEnabled(gif, settings)) return false;
+                return [gif.name, gif.title, gif.tags, gif.query].join(" ").toLowerCase().includes(term);
+            });
+            if (!gifs.length) {
+                results.infiniteLoad = null;
+                const empty = document.createElement("div");
+                empty.className = "gif-empty";
+                empty.textContent = term ? "No matching saved GIFs" : saved.size
+                    ? "No saved GIFs match your media settings."
+                    : "Star a GIF to save it here.";
+                results.appendChild(empty);
+                return;
+            }
+            allGifs = {gifs};
+        }
+
+        return loadPickerEntries(results, async (batch, page) => {
+            const current = ++request;
+            ElementLoader.start(header, {
+                style: "linear",
+                color: "hsl(from var(--main) h s calc(l * 8))",
+                value: 0
+            });
+
+            const response = allGifs ?? await queryGifSearch(query, page, settings);
+            if (!input.isConnected || current !== request) return;
+
+            let {gifs, hasMore} = response;
+            if (!gifs?.length) {
+                ElementLoader.stop(header);
+                return hasMore;
+            }
+
+            if (hasMore == null) {
+                allGifs = response;
+                const start = page * 20;
+                hasMore = gifs.length > start + 20;
+                gifs = gifs.slice(start, start + 20);
+            }
+
+            for (const gif of gifs) {
+                if (!gif?.fileHash && !(savedOnly && gif?.url)) continue;
+
+                const url = getGifUrl(gif);
+                if (seen.has(url)) continue;
+
+                const entry = createGifEntry(gif, settings);
+                if (!entry) continue;
+                seen.add(url);
+                addGifActions(entry, gif, saved, query, () => {
+                    if (!savedOnly) return;
+                    cancelSearch();
+                    search();
+                }, openUpload);
+                batch.appendChild(entry);
+            }
+
+            await waitForPickerImages(batch, percent => {
+                if (input.isConnected && current === request) ElementLoader.setValue(header, percent);
+            });
+
+            if (!input.isConnected || current !== request) return;
+            ElementLoader.stop(header);
+
+            return hasMore;
+        }, displayGifsInPicker);
+    }
+
+    function cancelSearch() {
+        request++;
+        results.infiniteLoad = null;
+        ElementLoader.stop(header);
+        clearTimeout(searchTimeout);
+    }
+
+    savedButton.onclick = () => {
+        cancelSearch();
+        savedOnly = !savedOnly;
+        savedButton.setAttribute("aria-pressed", savedOnly);
+        input.value = "";
+        input.placeholder = savedOnly ? "Search saved GIFs" : "Search GIFs";
+        input.setAttribute("aria-label", savedOnly ? "Search saved GIFs" : "Search GIFs");
+        return search();
+    };
+
+    input.oninput = () => {
+        cancelSearch();
+        if (savedOnly) return search();
+        searchTimeout = setTimeout(search, 400);
+    };
+
+    if (!gif) input.focus();
+    return search();
+}
+
+async function showEmojiVariants(entry, emoji, select) {
+    const picker = getEmojiContainerElement();
+    const container = picker.querySelector("#emoji-entry-container");
+    if (!entry.isConnected || container.querySelector(".emoji-variants")) return;
+
+    const menu = document.createElement("div");
+    menu.className = "emoji-variants";
+    menu.style.visibility = "hidden";
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-label", "Emoji variants");
+
+    const selected = getPreferredEmoji(emoji);
+
+    for (const variant of [emoji, ...emoji.variants]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.title = variant.name;
+        button.setAttribute("aria-pressed", variant.code === selected.code);
+
+        const image = document.createElement("img");
+        image.src = getEmojiSource(variant);
+        image.alt = variant.name;
+        button.appendChild(image);
+
+        button.onclick = () => {
+            const key = emoji.color ? "emoji-color" : "emoji-skin-tone";
+            const color = getEmojiColor(variant);
+
+            if (color) localStorage.setItem(key, color);
+            else localStorage.removeItem(key);
+
+            select(variant);
+        };
+
+        menu.appendChild(button);
+    }
+
+    container.appendChild(menu);
+    await waitForPickerImages(menu);
+    if (!menu.isConnected) return;
+
+    const box = picker.getBoundingClientRect();
+    const rect = entry.getBoundingClientRect();
+    const left = rect.left - box.left + (rect.width - menu.offsetWidth) / 2;
+    const above = rect.top - box.top - 12;
+    const below = box.bottom - rect.bottom - 12;
+    const openAbove = menu.offsetHeight > below && above > below;
+
+    menu.style.maxHeight = Math.max(52, openAbove ? above : below) + "px";
+    const top = openAbove ? above + 6 - menu.offsetHeight : rect.bottom - box.top + 6;
+
+    menu.style.left = Math.max(6, Math.min(left, picker.clientWidth - menu.offsetWidth - 6)) + "px";
+    menu.style.top = Math.max(6, Math.min(top, picker.clientHeight - menu.offsetHeight - 6)) + "px";
+    menu.style.visibility = "";
+    menu.querySelector('[aria-pressed="true"]').focus({preventScroll: true});
+}
+
+function registerEmojiVariants(entry, emoji, select) {
+    entry.classList.add("has-variants");
+    entry.title += " · Right-click or hold to change color";
+    entry.showVariants = () => showEmojiVariants(entry, emoji, select);
+
+    let hold;
+    let held = false;
+
+    entry.oncontextmenu = () => {
+        clearTimeout(hold);
+        held = true;
+    };
+
+    entry.onpointerdown = event => {
+        if (event.pointerType !== "touch") return;
+        held = false;
+
+        hold = setTimeout(() => {
+            entry.dispatchEvent(new MouseEvent("contextmenu", {
+                bubbles: true,
+                clientX: event.clientX,
+                clientY: event.clientY
+            }));
+        }, 500);
+    };
+
+    entry.ontouchend = event => {
+        if (held) event.preventDefault();
+    };
+
+    entry.onpointerup = entry.onpointercancel = entry.onpointerleave = () => clearTimeout(hold);
+}
+
+async function getEmojis(callback = null) {
+    ElementLoader.stop(getEmojiPickerHeaderElement());
+
+    const gifContainer = document.getElementById("gif-entry-container");
+    const emojiContainer = document.getElementById("emoji-entry-container");
+    gifContainer.style.display = "none";
+    clearGifContainer(gifContainer);
+    emojiContainer.style.display = "flex";
+
+    const existingSearch = emojiContainer.querySelector(".emoji-search-input");
+    if (existingSearch) {
+        existingSearch.focus();
+        return;
+    }
+
+    emojiContainer.innerHTML = `
+        <div class="emoji-group-bar"></div>
+        <label class="picker-search">
+            ${pickerSearchIcon}
+            <input class="emoji-search-input" type="text" placeholder="Search emojis" aria-label="Search emojis" autocomplete="off">
+        </label>
+        <div class="emoji-group-content"></div>
+    `;
+
+    const groupBar = emojiContainer.querySelector(".emoji-group-bar");
+    const input = emojiContainer.querySelector(".emoji-search-input");
+    const content = emojiContainer.querySelector(".emoji-group-content");
+
+    input.focus({preventScroll: true});
+    if (!emojiGroups.length) {
+        content.textContent = "Loading emojis…";
+        await fetchEmojis();
+    }
+    if (!input.isConnected) return;
+
+    let activeGroup = emojiGroups[0];
+
+    function closeVariants() {
+        emojiContainer.querySelector(".emoji-variants")?.remove();
+    }
+
+    emojiContainer.onpointerdown = event => {
+        if (!event.target.closest(".emoji-variants")) closeVariants();
+    };
+
+    emojiContainer.onkeydown = event => {
+        if (event.key !== "Escape" || !emojiContainer.querySelector(".emoji-variants")) return;
+        event.stopPropagation();
+        closeVariants();
+        input.focus();
+    };
+
+    function selectEmoji(emoji) {
+        closeEmojiBox();
+        if (callback) return callback(emoji);
+
+        insertEmoji(emoji, true);
+        if (!MobilePanel.isMobile()) focusEditor();
+    }
+
+    function displayEmojis() {
+        const query = input.value.trim();
+        const entries = query ? searchEmojis(query) : activeGroup?.emojis ?? [];
+        const limit = 24;
+
+        return loadPickerEntries(content, async (batch, page) => {
+            closeVariants();
+            const start = page * limit;
+
+            for (const emoji of entries.slice(start, start + limit)) {
+                const selected = getPreferredEmoji(emoji);
+                const entry = document.createElement("div");
+                entry.className = "emoji-entry";
+                entry.title = selected.name;
+
+                const image = document.createElement("img");
+                image.className = "emoji";
+                image.decoding = "async";
+                image.onload = () => image.classList.add("loaded");
+                image.src = getEmojiSource(selected);
+                image.alt = selected.name;
+                image.draggable = false;
+                entry.appendChild(image);
+
+                if (emoji.variants) registerEmojiVariants(entry, emoji, selectEmoji);
+
+                entry.onclick = () => {
+                    if (emojiContainer.querySelector(".emoji-variants")) return;
+                    selectEmoji(selected);
+                };
+
+                batch.appendChild(entry);
+            }
+
+            return entries.length > start + limit;
+        });
+    }
+
+    for (const group of emojiGroups) {
+        const tab = document.createElement("div");
+        tab.className = "emoji-group-tab";
+        tab.title = group.name;
+
+        if (group === activeGroup) tab.classList.add("active");
+
+        const icon = document.createElement("img");
+        icon.className = "emoji-group-icon";
+        icon.src = group.name === "custom" ? "/img/default_pfp.png" : getEmojiSource(getPreferredEmoji(group.emojis[0]));
+        tab.appendChild(icon);
+
+        tab.onclick = () => {
+            groupBar.querySelector(".active")?.classList.remove("active");
+            tab.classList.add("active");
+
+            activeGroup = group;
+            input.value = "";
+            displayEmojis();
+        };
+
+        groupBar.appendChild(tab);
+    }
+
+    input.oninput = displayEmojis;
+    return displayEmojis();
 }

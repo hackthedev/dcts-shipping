@@ -5,6 +5,7 @@ import {queryDatabase} from "../mysql/mysql.mjs";
 import DateTools from "@hackthedev/datetools";
 import {serverconfig} from "../init/config.mjs";
 import {signer} from "../init/general.mjs";
+import {getActiveServerId} from "../servers.mjs";
 
 export async function banIp(socket, durationTimestamp = -1) {
     let ip = getSocketIp(socket);
@@ -29,6 +30,7 @@ export async function unbanIp(socket) {
 }
 
 export async function addBan({
+                           serverId = getActiveServerId(),
                            identifier,
                            bannedBy = "system",
                            reason = "",
@@ -41,10 +43,18 @@ export async function addBan({
     if(publicKey) publicKey = signer.normalizePublicKey(publicKey)
 
     let result = await queryDatabase(
-        `INSERT INTO bans (memberId, issuerId, ip, publicKey, reason, until)
-               VALUES (?,?,?,?,?,?) 
+        `INSERT INTO bans (serverId, memberId, issuerId, ip, publicKey, reason, until)
+               VALUES (?,?,?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE issuerId=VALUES(issuerId), ip=VALUES(ip),publicKey=VALUES(publicKey), reason=VALUES(reason), until=VALUES(until)
-    `, [identifier, bannedBy, ip, publicKey, (reason).length === 0 ? null : reason, until])
+    `, [
+        serverId,
+        identifier,
+        bannedBy,
+        ip,
+        publicKey,
+        (reason).length === 0 ? null : reason,
+        until,
+    ])
 
     return result?.affectedRows >= 0;
 }
@@ -55,8 +65,10 @@ export async function getBan(identifier = null){
 
     let normalized = signer.normalizePublicKey(identifier);
     let row = await queryDatabase(
-        `SELECT * FROM bans WHERE memberId = ? OR ip = ? OR publicKey = ?`,
-        [identifier, identifier, normalized]
+        `SELECT * FROM bans
+         WHERE serverId = ?
+           AND (memberId = ? OR ip = ? OR publicKey = ?)`,
+        [getActiveServerId(), identifier, identifier, normalized]
     )
 
     if(row?.length === 0) return null;
@@ -68,11 +80,11 @@ export async function isIdentifierBanned(identifier){
 }
 
 export async function getBans(timestamp = null){
-    let query = `SELECT * FROM bans ORDER BY created DESC LIMIT 50`
-    let params = []
+    let query = `SELECT * FROM bans WHERE serverId = ? ORDER BY created DESC LIMIT 50`
+    let params = [getActiveServerId()]
 
     if(timestamp){
-        query = `SELECT * FROM bans WHERE created <= ? ORDER BY created DESC LIMIT 50`
+        query = `SELECT * FROM bans WHERE serverId = ? AND created <= ? ORDER BY created DESC LIMIT 50`
         params.push(timestamp)
     }
 
@@ -85,25 +97,20 @@ export async function getBans(timestamp = null){
     return row
 }
 
-export async function removeBan(identifier){
+export async function removeBan(identifier, serverId = getActiveServerId()){
     if(!identifier) throw new Error("Identifier was undefined!")
 
-    let ban = await getBan(identifier);
+    let result = await queryDatabase(
+        `DELETE FROM bans
+         WHERE serverId = ?
+           AND (memberId = ? OR ip = ? OR publicKey = ?)`,
+        [serverId, identifier, identifier, identifier]
+    )
 
-    if(ban){
-        let result = await queryDatabase(
-            `DELETE FROM bans WHERE memberId = ? OR ip = ? OR publicKey = ?`,
-            [identifier, identifier, identifier]
-        )
+    if (!result?.affectedRows) return null;
 
-        if(result?.affectedRows >= 0){
-            Logger.warn(`User/IP ${identifier} has been unbanned`);
-        }
-
-        return result;
-    }
-
-    return null;
+    Logger.warn(`User/IP ${identifier} has been unbanned`);
+    return result;
 }
 
 export async function banUser(socket, member) {
@@ -128,52 +135,33 @@ export async function banUser(socket, member) {
 }
 
 export async function checkMemberBan(socket, member) {
-    if(socket){
-        let ip = getSocketIp(socket);
+    if (socket) {
         checkRateLimit(socket);
 
-        let ipCheckResult = checkAndUnbanIp(ip);
-        if(ipCheckResult?.result === true) return ipCheckResult
-    }
-    else{
-        Logger.warn("Skipped IP Check and Rate limit as socket wasnt provided!")
-    }
+        let ip = getSocketIp(socket);
+        let ipBan = ip ? await getBan(ip) : null;
 
-    let userBan = await getBan(member?.id);
-
-    // check banlist for member
-    if (userBan) {
-        var durationStamp = userBan?.until;
-        var banReason = userBan?.reason;
-
-        if (Date.now() >= durationStamp) {
-            // unban user
-            removeBan(member?.id);
-            return checkAndUnbanIp(ip);
-        } else {
-            return {result: true, timestamp: durationStamp, reason: banReason, text: getBannedText(userBan)};
+        if (ipBan && Date.now() < ipBan.until) {
+            return {result: true, timestamp: ipBan.until, text: getBannedText(ipBan)};
         }
+
+        if (ipBan) await removeBan(ip);
     }
 
-    let publicKeyCheckResult = checkAndUnbanPublicKey(member?.publicKey);
-    return publicKeyCheckResult;
-}
+    let userBan = member?.id ? await getBan(member.id) : null;
 
-async function checkAndUnbanIp(ip){
-
-    let ipBan = ip ? await getBan(ip) : null;
-
-    // check ip blacklist
-    if (ipBan) {
-        if (Date.now() >= ipBan?.until) {
-            removeBan(ip);
-            return {result: false, timestamp: null, text: null}
-        } else {
-            return {result: true, timestamp: ipBan?.until, text: getBannedText(userBan)}
-        }
+    if (userBan && Date.now() < userBan.until) {
+        return {
+            result: true,
+            timestamp: userBan.until,
+            reason: userBan.reason,
+            text: getBannedText(userBan)
+        };
     }
 
-    return {result: false, timestamp: null, text: null}
+    if (userBan) await removeBan(member.id);
+
+    return checkAndUnbanPublicKey(member?.publicKey);
 }
 
 export async function checkAndUnbanPublicKey(publicKey){

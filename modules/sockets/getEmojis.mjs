@@ -2,21 +2,26 @@ import fs from "fs"
 import Logger from "../functions/logger.mjs";
 import { validateMemberId } from "../functions/main.mjs";
 import path from "path";
-const EMOJI_CONFIG_PATH = "./configs/emojis.json";
-import {Emoji} from "../functions/Emoji.mjs"
+import {Emoji, getDefaultEmojis} from "../functions/Emoji.mjs"
 import {getFileHash} from "./routes/upload.mjs";
+import {
+    getActiveServerId,
+    getServerEmojiConfigPath,
+    getServerEmojiDirectory,
+} from "../functions/servers.mjs";
 
 function checkEmojiConfig(){
-    const dir = path.dirname(EMOJI_CONFIG_PATH);
+    const emojiConfigPath = getServerEmojiConfigPath(getActiveServerId());
+    const dir = path.dirname(emojiConfigPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-    if (!fs.existsSync(EMOJI_CONFIG_PATH))
-        fs.writeFileSync(EMOJI_CONFIG_PATH, "{}");
+    if (!fs.existsSync(emojiConfigPath))
+        fs.writeFileSync(emojiConfigPath, "{}");
 }
 export function getEmojiConfig(filename = null) {
     checkEmojiConfig();
 
-    const data = JSON.parse(fs.readFileSync(EMOJI_CONFIG_PATH, "utf8") || "{}");
+    const data = JSON.parse(fs.readFileSync(getServerEmojiConfigPath(getActiveServerId()), "utf8") || "{}");
     if (filename) return data[filename] || null;
     return data;
 }
@@ -24,10 +29,11 @@ export function getEmojiConfig(filename = null) {
 export function setEmojiConfig(filename, newData = {}) {
     checkEmojiConfig();
 
-    const config = JSON.parse(fs.readFileSync(EMOJI_CONFIG_PATH, "utf8") || "{}");
+    const emojiConfigPath = getServerEmojiConfigPath(getActiveServerId());
+    const config = JSON.parse(fs.readFileSync(emojiConfigPath, "utf8") || "{}");
 
     config[filename] = { ...(config[filename] || {}), ...newData };
-    fs.writeFileSync(EMOJI_CONFIG_PATH, JSON.stringify(config, null, 4));
+    fs.writeFileSync(emojiConfigPath, JSON.stringify(config, null, 4));
 
     return config[filename];
 }
@@ -36,45 +42,55 @@ export default (io) => (socket) => {
     socket.on("getEmojis", async function (member, response) {
         if (await validateMemberId(member?.id, socket, member?.token) === false) return;
         try {
-            const emojiList = fs
-                .readdirSync("./public/emojis")
-                .sort((a, b) => {
-                    const aStat = fs.statSync(`./public/emojis/${a}`);
-                    const bStat = fs.statSync(`./public/emojis/${b}`);
-                    return (
-                        new Date(bStat.birthtime).getTime() -
-                        new Date(aStat.birthtime).getTime()
-                    );
-                });
+            const serverId = getActiveServerId();
+            const emojiDirectory = getServerEmojiDirectory(serverId);
+            const emojiList = fs.readdirSync(emojiDirectory)
+                .map(file => ({file, created: fs.statSync(path.join(emojiDirectory, file)).birthtimeMs}))
+                .sort((a, b) => b.created - a.created);
 
+            const filenames = new Set(emojiList.map(({file}) => serverId + "/" + file));
+            const config = getEmojiConfig();
             const result = [];
+            let changed = false;
 
-            for (const file of emojiList) {
+            for (const {file} of emojiList) {
                 let emojiHash = file?.split("_")[0];
 
                 // we dont have a emoji hash so we modify the file then
                 if(emojiHash?.length !== 64) emojiHash = null;
                 if(!emojiHash){
-                    emojiHash = getFileHash(`./public/emojis/${file}`);
-                    fs.renameSync(`./public/emojis/${file}`, `./public/emojis/${emojiHash}_${file}`);
+                    emojiHash = getFileHash(path.join(emojiDirectory, file));
+                    fs.renameSync(
+                        path.join(emojiDirectory, file),
+                        path.join(emojiDirectory, `${emojiHash}_${file}`),
+                    );
                 }
 
-                let emojiData = getEmojiConfig(emojiHash);
-                let emoji = new Emoji(file)
+                const storedFilename = file.startsWith(emojiHash + "_") ? file : emojiHash + "_" + file;
+                const filename = serverId + "/" + storedFilename;
+                const saved = config[emojiHash];
+                const emoji = new Emoji(filename);
+                emoji.setUploader(saved?.uploader ?? member.id).setName();
+                const data = emoji.object;
+                result.push(data);
 
-                emoji.setUploader(member.id)
-                    .setName(file.split("_")[1]?.split(".")[0] || file.split(".")[0])
-
-                setEmojiConfig(emojiHash, emoji.object);
-
-                result.push(emoji.object);
+                // two filenames can have the same hash
+                if (saved && filenames.has(saved.filename) && (saved.filename !== filename || saved.name === data.name)) continue;
+                config[emojiHash] = {...data, ...saved, filename, name: data.name};
+                changed = true;
             }
 
+            if (changed) {
+                fs.writeFileSync(getServerEmojiConfigPath(serverId), JSON.stringify(config, null, 4));
+            }
 
-            if (result.length > 0) {
+            const defaults = member.includeDefaults === true ? getDefaultEmojis() : undefined;
+
+            if (result.length > 0 || defaults) {
                 response({
                     type: "success",
                     data: result,
+                    defaults,
                     msg: "Successfully received emoji configurations"
                 });
             } else {
@@ -87,6 +103,7 @@ export default (io) => (socket) => {
         } catch (e) {
             Logger.error("Could not get emojis");
             Logger.error(e);
+            response({type: "error", msg: "Could not get emojis"});
         }
     });
 };

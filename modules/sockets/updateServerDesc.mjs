@@ -2,7 +2,7 @@
 import { hasPermission } from "../functions/chat/main.mjs";
 import Logger from "@hackthedev/terminal-logger";
 import { escapeHtml, limitString, validateMemberId } from "../functions/main.mjs";
-import {saveConfig, serverconfig} from "../functions/init/config.mjs";
+import {getSetting, setSetting} from "../functions/servers.mjs";
 
 export default (io) => (socket) => {
     // socket.on code here
@@ -11,10 +11,10 @@ export default (io) => (socket) => {
         if (await validateMemberId(member?.id, socket, member?.token) === true) {
 
             if (await hasPermission(member.id, "manageServerInfo")) {
-                Logger.warn(`Changing server description from ${serverconfig.serverinfo.description} to ${escapeHtml(limitString(member.value, 500))}`, "Debug");
-                
-                serverconfig.serverinfo.description = member.value;
-                saveConfig(serverconfig);
+                const previousDescription = await getSetting("description");
+                Logger.warn(`Changing server description from ${previousDescription} to ${escapeHtml(limitString(member.value, 500))}`, "Debug");
+
+                await setSetting("description", member.value);
 
                 response({ type: "success", msg: "Server description was successfully changed" });
             }

@@ -322,16 +322,6 @@ document.addEventListener("DOMContentLoaded", function () {
     )
 
     ContextMenu.registerClickEvent(
-        "video_click_event",
-        [
-            ".video-embed"
-        ],
-        async (data) => {
-            handleVideoClick(data.event, data.element)
-        }
-    )
-
-    ContextMenu.registerClickEvent(
         "message_reactions_toggler",
         [
             ".message-reaction-entry"
@@ -358,8 +348,9 @@ document.addEventListener("DOMContentLoaded", function () {
         [
             ".image-embed-container img",
             ".video-embed",
+            ".audio-player",
             ".emoji-entry img",
-            ".gif-entriey",
+            ".gif-entry",
             ".message-container .contentRows img",
             "#popup-content img",
         ],
@@ -397,12 +388,22 @@ document.addEventListener("DOMContentLoaded", function () {
                     let url = data.element?.getAttribute("data-src") || data.element.src || data.element?.getAttribute("data-original-url")
                     return url != null;
                 }
+            },
+            {
+                icon: "&#127912;",
+                text: "Change color",
+                callback: data => data.element.closest(".emoji-entry").showVariants(),
+                condition: data => typeof data.element.closest(".emoji-entry")?.showVariants === "function"
             }
         ]
     );
 
     socket.on('receiveDeleteMessage', async function (data) {
         try {
+            if (Inbox.mentions.some(item => item.messageId === (data.messageId ?? data))) {
+                Inbox.updateInboxMessageEntries();
+            }
+
             var message = getMessageElementFromId(data.messageId ?? data)
             if (!message) {
                 console.warn("Couldnt get message object in delete event", data);
@@ -452,7 +453,7 @@ async function updateEditedMessage(message){
         message = await transformDmMessage(message, "dm")
     }
 
-    let markdownResult = await markdown(message.message, message.messageId);
+    let markdownResult = await markdown(message.message, message.messageId, true);
     if (!markdownResult.isMarkdown) message.message = message.message.replaceAll("\n", "<br>")
     if (markdownResult.isMarkdown) message.message = markdownResult.message;
 
@@ -463,14 +464,12 @@ async function updateEditedMessage(message){
     }
 
     let convertedMentions = await convertMention(message);
-
-
-    let lastMsg = getLastMessage(getContentMainContainer())
-    editElement.innerHTML = convertedMentions.text
     editElement.innerHTML = sanitizeHtmlForRender(convertedMentions.text)
+        + getMessageEditedHTML(message)
+        + createMsgActions(message.messageId);
 
-    editElement.innerHTML += getMessageEditedHTML(message);
-    editElement.innerHTML += createMsgActions(message.messageId);
+    editElement.querySelectorAll("img.image-embed").forEach(initGifEmbed)
+    editElement.querySelectorAll("video.video-embed, audio.audio-embed").forEach(initMediaPlayer)
 
     if (ChatTools.Scroll.isScrolledToBottom(getContentMainContainer())) ChatTools.Scroll.scrollDown(getContentMainContainer())
 }
@@ -500,6 +499,9 @@ function focusElementInput(element) {
 }
 
 function toggleEditor(value) {
+    let emojiTriggerIconElement = document.querySelector("#message-actions-image");
+    console.log(emojiTriggerIconElement)
+    if(emojiTriggerIconElement) emojiTriggerIconElement.style.visibility = value === true ? "visible" : "hidden";
     messageInputBox.parentNode.parentNode.style.visibility = value === true ? "visible" : "hidden";
 }
 
@@ -520,7 +522,6 @@ async function addNewMessageToChatLog(message, type = null) {
     // we will instead show the notification icon and return;
     if (message?.room !== UserManager.getChannel() && type === null) {
         ChatManager.setChannelMarker(message.channel, true);
-        await updateUIIndicators(message)
         return console.warn("Not showing message");
     }
 
@@ -553,7 +554,7 @@ async function addNewMessageToChatLog(message, type = null) {
     }
 
     displayAwaitedMessages(getContentMainContainer())
-    await updateUIIndicators(message)
+    if (type !== "dm") Inbox.markDisplayedMessagesAsRead();
 
     if (isScrolledDown) {
         ChatTools.Scroll.scrollDown(getContentMainContainer());
@@ -575,14 +576,6 @@ function registerMessageCreateEvent() {
             });
         })
     });
-}
-
-async function updateUIIndicators(message) {
-    if (message.channel === UserManager.getChannel()) await Inbox.markAsRead(`${UserManager.getID()}-${message.messageId}`)
-
-    setTimeout(() => {
-        Inbox.updateInboxMessageEntries()
-    }, 500)
 }
 
 function initQuillShit(customQuill = null){
@@ -1539,12 +1532,6 @@ async function displayMessagesInElement({
                 });
             }
 
-            // this will help with the mentions etc
-            if (Inbox.isUnread(message?.messageId) && message?.messageId) {
-                console.log("is unread")
-                await Inbox.markAsRead(Inbox.getInboxIdFromMessageId(message.messageId))
-            }
-
             loaded++;
             let percent = (loaded / data.length) * 100
             ElementLoader.setValue(channelbar, percent)
@@ -1657,7 +1644,7 @@ async function getChatlog(container, index = -1, appendTop = false, preventDispa
         Clock.stop("load_messages_total")
         ElementLoader.stop(channelbar);
 
-        Inbox.updateInboxMessageEntries();
+        Inbox.markDisplayedMessagesAsRead();
 
         await EventDispatcher.send("getChatLog_finish", {
             container, index, appendTop, channelId, channelType: await getCurrentChannelType(channelId), firstElement: refElement, preventDispatch

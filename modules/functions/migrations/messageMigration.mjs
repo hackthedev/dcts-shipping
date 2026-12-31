@@ -2,15 +2,23 @@ import {queryDatabase} from "../mysql/mysql.mjs";
 import Logger from "@hackthedev/terminal-logger"
 import {decodeAndParseJSON} from "../../sockets/resolveMessage.mjs";
 import {copyObject} from "../main.mjs";
+import {getActiveServerId} from "../servers.mjs";
 
 export async function migrateOldMessagesToNewMessageSystemWithoutEncoding(){
-    let messages = await queryDatabase("SELECT * FROM messages");
+    const serverId = getActiveServerId();
+    let messages = await queryDatabase("SELECT * FROM messages WHERE serverId = ?", [serverId]);
     if(messages.length > 0){
         for(let message of messages){
             let decodedMessage = decodeAndParseJSON(message.message);
             message = await fixMessageStructure(decodedMessage);
             Logger.info(`Migrating message ${decodedMessage.messageId}, setting timestamp to ${decodedMessage.timestamp}`)
-            await queryDatabase(`UPDATE messages set createdAt = ? WHERE messageId = ?`, [decodedMessage.timestamp, decodedMessage.messageId])
+            await queryDatabase(
+                `UPDATE messages
+                 SET createdAt = ?
+                 WHERE serverId = ?
+                   AND messageId = ?`,
+                [decodedMessage.timestamp, serverId, decodedMessage.messageId],
+            )
         }
         Logger.success("Migration done!")
     }

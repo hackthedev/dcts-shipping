@@ -71,7 +71,7 @@ export async function updateMember(member) {
     if (member?.onboarding !== undefined) serverconfig.servermembers[member?.id].onboarding = Boolean(stripHTML(member?.onboarding))
     if (member?.card !== undefined) serverconfig.servermembers[member?.id].card = stripHTML(normalizeVar(member?.card))
     serverconfig.servermembers[member?.id] = await cleanMemberData(serverconfig.servermembers[member?.id])
-    saveMemberToDB(member?.id, serverconfig.servermembers[member?.id]);
+    await saveMemberToDB(member?.id, serverconfig.servermembers[member?.id]);
 }
 
 export async function getFullMemberObject(member, issuerId = null){

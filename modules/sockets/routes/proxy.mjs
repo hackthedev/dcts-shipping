@@ -1,77 +1,21 @@
-import path from "path";
-import crypto from "crypto";
+import {pipeline} from "node:stream/promises";
 import fetch from "node-fetch";
-import dns from "dns/promises";
-import net from "net";
 import {rateLimit} from "../../functions/ratelimit.mjs";
 import {app} from "../../functions/init/web.mjs";
-import fs from "fs";
-import Logger from "../../functions/logger.mjs";
+import {assertSafeHost, isBlockedIp, safeAgent} from "../../functions/network.mjs";
 
-const CACHE_DIR = "./cache/proxy";
-const TTL = 1000 * 60 * 60 * 24;
+export {assertSafeHost, isBlockedIp};
+
 const MAX_BYTES = 10 * 1024 * 1024;
 
-setInterval(() => {
-    if (!fs.existsSync(CACHE_DIR)) return;
+async function* limitImageSize(body) {
+    let size = 0;
 
-    const now = Date.now();
-    for (const f of fs.readdirSync(CACHE_DIR)) {
-        if (f.endsWith(".type")) continue;
+    for await (let chunk of body) {
+        size += chunk.length;
+        if (size > MAX_BYTES) throw new Error("Image too large");
 
-        const file = path.join(CACHE_DIR, f);
-
-        try {
-            const age = now - fs.statSync(file).mtimeMs;
-            if (age > TTL) {
-                fs.unlinkSync(file);
-                if (fs.existsSync(file + ".type")) fs.unlinkSync(file + ".type");
-            }
-        } catch {}
-    }
-}, 1000 * 60 * 30);
-
-export function isBlockedIp(ip) {
-    if (net.isIP(ip) === 4) {
-        const p = ip.split(".").map(Number);
-        if (p[0] === 10) return true;
-        if (p[0] === 127) return true;
-        if (p[0] === 0) return true;
-        if (p[0] === 169 && p[1] === 254) return true;
-        if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
-        if (p[0] === 192 && p[1] === 168) return true;
-        return false;
-    }
-
-    if (net.isIP(ip) === 6) {
-        const v = ip.toLowerCase();
-        if (v === "::1" || v === "::") return true;
-        if (v.startsWith("fc") || v.startsWith("fd")) return true;
-        if (v.startsWith("fe80:")) return true;
-        if (v.startsWith("::ffff:")) {
-            const mapped = v.slice(7);
-            if (net.isIP(mapped) === 4) return isBlockedIp(mapped);
-            return true;
-        }
-        return false;
-    }
-
-    return true;
-}
-
-export async function assertSafeHost(hostname) {
-    if (!hostname) throw new Error("Invalid host");
-
-    if (net.isIP(hostname)) {
-        if (isBlockedIp(hostname)) throw new Error("Blocked host");
-        return;
-    }
-
-    const records = await dns.lookup(hostname, { all: true });
-    if (!records.length) throw new Error("DNS failed");
-
-    for (const record of records) {
-        if (isBlockedIp(record.address)) throw new Error("Blocked host");
+        yield chunk;
     }
 }
 
@@ -103,71 +47,51 @@ app.get("/proxy", proxyLimiter, async (req, res) => {
         return res.status(400).send("Invalid URL");
     }
 
-    if (!["http:", "https:"].includes(parsed.protocol)) {
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
         return res.status(400).send("Invalid URL");
     }
 
-    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
-
-    const hash = crypto.createHash("sha1").update(parsed.toString()).digest("hex");
-    const file = path.join(CACHE_DIR, hash);
-    const typefile = file + ".type";
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
 
     try {
         await assertSafeHost(parsed.hostname);
 
-        if (fs.existsSync(file) && fs.existsSync(typefile)) {
-            const age = Date.now() - fs.statSync(file).mtimeMs;
-
-            if (age < TTL) {
-                const type = normalizeType(fs.readFileSync(typefile, "utf8"));
-                if (!isAllowedImageType(type)) {
-                    try { fs.unlinkSync(file); } catch {}
-                    try { fs.unlinkSync(typefile); } catch {}
-                    return res.status(415).send("Blocked content type");
-                }
-
-                res.setHeader("Content-Type", type);
-                res.setHeader("X-Content-Type-Options", "nosniff");
-                return fs.createReadStream(file).pipe(res);
-            }
-
-            try { fs.unlinkSync(file); } catch {}
-            try { fs.unlinkSync(typefile); } catch {}
-        }
-
-        const r = await fetch(parsed.toString(), {
-            timeout: 7000,
+        const response = await fetch(parsed, {
+            method: req.method,
             redirect: "error",
-            size: MAX_BYTES
+            agent: safeAgent(parsed),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7000)])
         });
 
-        if (!r.ok) {
-            Logger.debug(`Discord CDN returned ${r.status}: ${r.statusText}`);
-            return res.status(r.status).send("Fetch failed");
+        if (!response.ok) {
+            response.body.destroy();
+            return res.status(response.status).send("Fetch failed");
         }
 
-        const type = normalizeType(r.headers.get("content-type"));
+        const type = normalizeType(response.headers.get("content-type"));
         if (!isAllowedImageType(type)) {
+            response.body.destroy();
             return res.status(415).send("Blocked content type");
         }
 
-        const ws = fs.createWriteStream(file);
-        await new Promise((resolve, reject) => {
-            r.body.pipe(ws);
-            r.body.on("error", reject);
-            ws.on("error", reject);
-            ws.on("finish", resolve);
-        });
-
-        fs.writeFileSync(typefile, type);
+        if (Number(response.headers.get("content-length")) > MAX_BYTES) {
+            response.body.destroy();
+            return res.status(413).send("Image too large");
+        }
 
         res.setHeader("Content-Type", type);
         res.setHeader("X-Content-Type-Options", "nosniff");
-        fs.createReadStream(file).pipe(res);
-    } catch (Err){
-        Logger.debug(Err)
-        res.status(500).send("Proxy error");
+        res.setHeader("Cache-Control", "no-store");
+
+        if (req.method === "HEAD") return res.end();
+
+        await pipeline(response.body, limitImageSize, res);
+    } catch (error) {
+        if (res.destroyed) return;
+        if (res.headersSent) return res.destroy();
+
+        res.status(error.name === "AbortError" ? 504 : 502).send("Proxy error");
     }
 });
 

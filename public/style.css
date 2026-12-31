@@ -544,18 +544,6 @@ code.markdown{
 }
 
 
-.video-embed {
-    display: block;
-    float: left !important;
-    margin: 8px 0 8px 0;
-    border-radius: 6px;
-    border: none;
-
-    width: fit-content;
-    max-width: 400px;
-    max-height: 400px;
-}
-
 #modalBox {
     background-color: #1d2125;
     border: 1px solid #abb8be;

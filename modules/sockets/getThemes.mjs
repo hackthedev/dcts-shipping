@@ -1,10 +1,13 @@
 import { validateMemberId } from "../functions/main.mjs";
 import https from "https";
-import {listThemes} from "./routes/themes.mjs";
+import {listThemes, getThemesBaseDir} from "./routes/themes.mjs";
 import fs from "fs";
+import path from "path";
 
 function getLocalThemes() {
-    const dirs = fs.readdirSync("./public/css/themes/", { withFileTypes: true });
+    const themesDir = getThemesBaseDir();
+    if (!fs.existsSync(themesDir)) return [];
+    const dirs = fs.readdirSync(themesDir, { withFileTypes: true });
     return dirs.filter(d => d.isDirectory()).map(d => d.name);
 }
 
@@ -30,7 +33,7 @@ async function fetchGithubThemes() {
 }
 
 function getThemeFiles(theme) {
-    const base = `./public/css/themes/${theme}/`;
+    const base = path.join(getThemesBaseDir(), theme, path.sep);
     if (!fs.existsSync(base)) return [];
     return fs.readdirSync(base).filter(f => f.endsWith(".css"));
 }

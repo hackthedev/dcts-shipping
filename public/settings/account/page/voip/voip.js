@@ -1,290 +1,133 @@
-var COOKIE_BIT = null
-var COOKIE_DEV = null
-var COOKIE_NOISE = null
-var COOKIE_ECHO  = null
-
-var micSelect = null
-var bitrateSlide = null
-var bitrateOut = null
-var voiceSaveButton = null
-var voiceTestButton = null
-var voiceRefreshButton = null
-var voiceDefaultcheck  = null
-var voiceLoopbackAudio = null
-var voiceEchoCancellation = null
-var voiceNoiseSuppression = null
-
-var activeStream = null;
-var isTesting = false;
+let closeVoiceSettings;
 
 document.addEventListener("pagechange", e => {
-  console.log(e.detail.page);
-  if (e.detail.page !== "voip") return;
+    closeVoiceSettings?.();
+    closeVoiceSettings = null;
 
-  initVoiceSettingsPanel()
+    if (e.detail.page === "voip") initVoiceSettingsPanel();
 });
 
-function setSaveEnabled(on = true) {
-  voiceSaveButton.disabled = !on;
-}
+window.addEventListener("pagehide", () => closeVoiceSettings?.());
 
-async function ensureAudioInputLabels() {
-  const hasLabels = (await navigator.mediaDevices.enumerateDevices())
-    .some(d => d.kind === 'audioinput' && d.label);
-  if (hasLabels) return;
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    s.getTracks().forEach(t => t.stop());
-  } catch { }
-}
+function initVoiceSettingsPanel() {
+    const mic = document.getElementById("vc-mic");
+    const echo = document.getElementById("vc-mic-echoCancellation");
+    const noise = document.getElementById("vc-mic-noiseSuppression");
+    const save = document.getElementById("vc-save");
+    const test = document.getElementById("vc-test");
+    const audio = document.getElementById("vc-loopback");
+    const devices = navigator.mediaDevices;
 
-async function getAudioInputDevices() {
-  await ensureAudioInputLabels();
-  const devs = await navigator.mediaDevices.enumerateDevices();
-  return devs
-    .filter(d => d.kind === 'audioinput')
-    .map(d => ({ deviceId: d.deviceId, label: d.label || 'Microphone' }));
-}
+    const settings = VoIP.getMicSettings();
+    echo.checked = settings.echoCancellation;
+    noise.checked = settings.noiseSuppression;
 
-function stopCurrentMicStream() {
-  try { activeStream?.getTracks().forEach(t => t.stop()); } catch { }
-  activeStream = null;
-}
+    let deviceId = settings.deviceId;
+    let refresh = 0;
 
-async function startSelectedMicStream(deviceId) {
-  const base = {
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: false,
-    channelCount: 1,
-    sampleRate: 48000
-  };
-  const audio = deviceId ? { ...base, deviceId: { exact: deviceId } } : base;
-  stopCurrentMicStream();
-  const stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
-  activeStream = stream;
-  return stream;
-}
-
-function readBitrateKbpsFromCookie() {
-  const bps = parseInt(CookieManager.getCookie(COOKIE_BIT) || '', 10);
-  if (!Number.isFinite(bps) || bps <= 0) return 128;
-  const kbps = Math.round(bps / 1000);
-  return Math.min(192, Math.max(100, kbps));
-}
-
-function writeBitrateToCookieFromUI() {
-  const kbps = parseInt(bitrateSlider.value, 10) || 128;
-  CookieManager.setCookie(COOKIE_BIT, String(kbps * 1000), 365);
-}
-
-function writeEchoCancellationFromUI() {
-  const echoCancellation = voiceEchoCancellation.checked;
-  CookieManager.setCookie(COOKIE_ECHO, echoCancellation, 365);
-}
-
-function writeNoiseSuppressionFromUI() {
-  const noiseSuppression = voiceNoiseSuppression.checked;
-  CookieManager.setCookie(COOKIE_NOISE, noiseSuppression, 365);
-}
-
-function readEchoCancellationFromCookie() {
-  const v = CookieManager.parseBool(CookieManager.getCookie(COOKIE_ECHO));
-  return v ?? true; 
-}
-
-function readNoiseSuppressionFromCookie() {
-  const v = CookieManager.parseBool(CookieManager.getCookie(COOKIE_NOISE));
-  return v ?? true;
-}
-
-
-
-function readDefaultDeviceFromCookie() {
-  return CookieManager.getCookie(COOKIE_DEV) || '';
-}
-
-function writeDefaultDeviceCookieFromUI() {
-  if (voiceDefaultcheck.checked) CookieManager.setCookie(COOKIE_DEV, micSelect.value, 365);
-  else CookieManager.setCookie(COOKIE_DEV, '', 365);
-}
-
-async function renderMicOptions() {
-  try {
-    const list = await getAudioInputDevices();
-    const savedDev = readDefaultDeviceFromCookie();
-
-    micSelect.innerHTML = '';
-
-    const sys = document.createElement('option');
-    sys.value = '';
-    sys.textContent = 'System Default';
-    micSelect.appendChild(sys);
-
-    for (const d of list) {
-      const o = document.createElement('option');
-      o.value = d.deviceId;
-      o.textContent = d.label;
-      micSelect.appendChild(o);
+    function getSettings() {
+        return {
+            deviceId,
+            echoCancellation: echo.checked,
+            noiseSuppression: noise.checked
+        };
     }
 
-    if (savedDev && Array.from(micSelect.options).some(o => o.value === savedDev)) {
-      micSelect.value = savedDev;
-      voiceDefaultcheck.checked = true;
-    } else {
-      micSelect.value = '';
-      voiceDefaultcheck.checked = false;
+    async function renderMicOptions() {
+        const request = ++refresh;
+        let inputs = [];
+
+        try {
+            const list = await devices.enumerateDevices();
+            inputs = list.filter(device => device.kind === "audioinput" && device.deviceId);
+        } catch (error) {
+            console.warn("Could not list microphones:", error);
+        }
+
+        if (!mic.isConnected || request !== refresh) return;
+
+        mic.replaceChildren(new Option("System Default", ""));
+
+        for (const input of inputs) {
+            mic.add(new Option(input.label || "Microphone", input.deviceId));
+        }
+
+        if (deviceId && !inputs.some(input => input.deviceId === deviceId)) {
+            mic.add(new Option("Selected microphone (unavailable)", deviceId));
+        }
+
+        mic.value = deviceId;
     }
-  } catch {
-    micSelect.innerHTML = '<option>No devices found</option>';
-    voiceDefaultcheck.checked = false;
-  }
-}
 
-function initBitrateUI() {
-  const kbps = readBitrateKbpsFromCookie();
-  bitrateSlider.value = kbps;
-  bitrateOut.textContent = kbps;
+    function stopTest() {
+        if (!audio.srcObject) return;
 
-  voiceEchoCancellation.checked = readEchoCancellationFromCookie();
-  voiceNoiseSuppression.checked = readNoiseSuppressionFromCookie();
-}
+        audio.pause();
+        audio.srcObject.getTracks().forEach(track => track.stop());
+        audio.srcObject = null;
+        test.textContent = "Mic Test";
+    }
 
-function currentKbpsFromUI() {
-  return parseInt(bitrateSlider.value, 10) || 128;
-}
+    test.onclick = async () => {
+        if (audio.srcObject) return stopTest();
 
-async function applyAndSaveSettings() {
-  try {
-    voiceSaveButton.disabled = true;
+        test.disabled = true;
 
-    const stream = await startSelectedMicStream(micSelect.value);
+        try {
+            const stream = await devices.getUserMedia({
+                audio: VoIP.getMicCaptureOptions(getSettings())
+            });
 
-    writeBitrateToCookieFromUI();
-    writeDefaultDeviceCookieFromUI();
-    writeEchoCancellationFromUI();
-    writeNoiseSuppressionFromUI();
+            if (!mic.isConnected) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
 
-    const kbps = currentKbpsFromUI();
-    const detail = {
-      deviceId: micSelect.value || null,
-      kbps,
-      bps: kbps * 1000,
-      stream,
-      track: stream.getAudioTracks()[0] || null
+            audio.srcObject = stream;
+            await audio.play();
+            test.textContent = "Stop Test";
+            renderMicOptions();
+        } catch (error) {
+            stopTest();
+            showSystemMessage({title: "Could not start microphone test", text: error.message, type: "error"});
+        } finally {
+            test.disabled = false;
+        }
     };
-    window.dispatchEvent(new CustomEvent('micsettingschange', { detail }));
 
-    if (isTesting) {
-      voiceLoopbackAudio.srcObject = stream;
-      try { await voiceLoopbackAudio.play(); } catch { }
-    }
+    save.onclick = () => {
+        try {
+            const values = getSettings();
 
-    setSaveEnabled(false);
+            for (const key in values) {
+                localStorage.setItem("settings.vc.mic." + key, values[key]);
+            }
 
-    showSystemMessage({
-      title: "Saved settings!",
-      text: "",
-      icon: "success",
-      img: null,
-      type: "success",
-      duration: 4000
-    });
+            save.disabled = true;
+            showSystemMessage({title: "Saved settings!", type: "success"});
+        } catch (error) {
+            showSystemMessage({title: "Could not save voice settings", text: error.message, type: "error"});
+        }
+    };
 
-  } catch {
-    voiceSaveButton.disabled = false;
-  }
-}
+    mic.onchange = () => {
+        deviceId = mic.value;
+        stopTest();
+        save.disabled = false;
+    };
 
-async function toggleMicTest() {
-  try {
-    if (!isTesting) {
-      const kbps = currentKbpsFromUI();
+    echo.onchange = noise.onchange = () => {
+        stopTest();
+        save.disabled = false;
+    };
 
-      CookieManager.setCookie(COOKIE_BIT, String(kbps * 1000), 365);
-      if (voiceDefaultcheck.checked) CookieManager.setCookie(COOKIE_DEV, micSelect.value, 365);
+    document.getElementById("vc-refresh").onclick = renderMicOptions;
+    devices?.addEventListener("devicechange", renderMicOptions);
 
-      const s = activeStream || await startSelectedMicStream(micSelect.value);
-      voiceLoopbackAudio.srcObject = s;
-      voiceLoopbackAudio.muted = false;
+    closeVoiceSettings = () => {
+        devices?.removeEventListener("devicechange", renderMicOptions);
+        stopTest();
+    };
 
-      await voiceLoopbackAudio.play();
-
-      isTesting = true;
-      voiceTestButton.textContent = 'Stop Test';
-    }
-    else {
-      voiceLoopbackAudio.pause();
-      voiceLoopbackAudio.srcObject = null;
-
-      isTesting = false;
-      voiceTestButton.textContent = 'Mic Test';
-    }
-  } catch { }
-}
-
-function bindUI() {
-  bitrateSlider.addEventListener('input', () => {
-    bitrateOut.textContent = bitrateSlider.value;
-    setSaveEnabled();
-  });
-
-  micSelect.addEventListener('change', () => {
-    const saved = readDefaultDeviceFromCookie();
-    voiceDefaultcheck.checked = (micSelect.value === saved);
-    setSaveEnabled();
-  });
-
-  voiceEchoCancellation.addEventListener('change', () => {
-    writeEchoCancellationFromUI();
-    setSaveEnabled();
-  });
-
-  voiceNoiseSuppression.addEventListener('change', () => {
-    writeNoiseSuppressionFromUI();
-    setSaveEnabled();
-  });
-
-  voiceDefaultcheck.addEventListener('change', () => {
-    writeDefaultDeviceCookieFromUI();
-    setSaveEnabled();
-  });
-
-  voiceRefreshButton.addEventListener('click', () => {
     renderMicOptions();
-  });
-
-  voiceSaveButton.addEventListener('click', () => {
-    applyAndSaveSettings();
-  });
-
-  voiceTestButton.addEventListener('click', () => {
-    toggleMicTest();
-  });
-
-  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
-    renderMicOptions();
-  });
-}
-
-async function initVoiceSettingsPanel() {
-  COOKIE_BIT = 'settings.vc.mic.bitrate';
-  COOKIE_DEV = 'settings.vc.mic.deviceId';
-  COOKIE_NOISE = 'settings.vc.mic.noiseSuppression';
-  COOKIE_ECHO = 'settings.vc.mic.echoCancellation';
-
-  micSelect = document.getElementById('vc-mic');
-  bitrateSlider = document.getElementById('vc-br');
-  bitrateOut = document.getElementById('vc-br-val');
-  voiceSaveButton = document.getElementById('vc-save');
-  voiceTestButton = document.getElementById('vc-test');
-  voiceRefreshButton = document.getElementById('vc-refresh');
-  voiceDefaultcheck = document.getElementById('vc-mic-default');
-  voiceLoopbackAudio = document.getElementById('vc-loopback');
-  voiceEchoCancellation = document.getElementById("vc-mic-echoCancellation");
-  voiceNoiseSuppression = document.getElementById("vc-mic-noiseSuppression");
-
-  initBitrateUI();
-  await renderMicOptions();
-  bindUI();
 }

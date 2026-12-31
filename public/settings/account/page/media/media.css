@@ -1,0 +1,8 @@
+#gif-settings {
+    max-width: 600px;
+}
+
+#gif-settings > p {
+    color: #abb8be;
+    font-size: 14px;
+}

@@ -22,15 +22,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 function saveChannelInfo(data){
     socket.emit("updateChannel", {id: UserManager.getID(), token: UserManager.getToken(), channelId: getUrlParams("id"), data }, function (response) {
-        if(response?.error){
+        if(response?.error || response?.type === "error"){
             showSystemMessage(
                 {
                     title: "Error while saving settings",
-                    text: response?.error || null,
+                    text: response.error || response.msg,
                     type: "error",
                 }
             )
         }
-        console.log(response);
+        else if (response?.type === "success") {
+            originalChannelInfo = JSON.stringify(data);
+        }
     });
 }

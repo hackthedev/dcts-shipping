@@ -7,16 +7,14 @@ import {
     saveChatMessageInDb,
     getChatMessagesFromDb,
     logEditedChatMessageInDb,
-    getMessageLogsFromDb,
-    addInboxMessage
+    getMessageLogsFromDb
 } from "./mysql/helper.mjs"
 import {getMentionIdsFromText} from "../sockets/messageSend.mjs";
 import {
     getJson,
     hasPermission,
     resolveCategoryByChannelId, resolveChannelById,
-    resolveGroupByChannelId,
-    shouldIgnoreMember
+    resolveGroupByChannelId
 } from "./chat/main.mjs";
 import {copyObject, getCastingMemberObject} from "./main.mjs";
 import {
@@ -193,7 +191,7 @@ export async function getMessageLogsById(msgId) {
     return logs;
 }
 
-export async function getSavedChatMessage(channelId, index = -1) {
+export async function getSavedChatMessage(channelId, index = -1, issuerId = null) {
     // add setting for checking if db storage should be used
 
     let group = resolveGroupByChannelId(channelId);
@@ -219,7 +217,7 @@ export async function getSavedChatMessage(channelId, index = -1) {
             if (message?.message) {
                 // new, enhanced message system
                 if (message?.author?.id) {
-                    message.author = await getCastingMemberObject( (await DCTS.Members.load(message.author.id)).toJSON() );
+                    message.author = await getCastingMemberObject( (await DCTS.Members.load(message.author.id, issuerId)).toJSON() );
                 }
 
                 // resolve the reply too
@@ -296,7 +294,11 @@ export async function saveChatMessage(message, editedMsgId = null) {
         message.author = {id: memberId}
     }
 
-    if (message?.reply?.messageId) message.reply = {messageId: message.reply.messageId}
+    let replyTo;
+    if (message.reply?.messageId) {
+        if (message.reply.room === message.channel) replyTo = message.reply.author?.id;
+        message.reply = {messageId: message.reply.messageId};
+    }
 
     // if a message is being edited, try to log it first
     if (editedMsgId) {
@@ -305,35 +307,34 @@ export async function saveChatMessage(message, editedMsgId = null) {
         await logEditedChatMessageInDb(decodedMessageObject);
     }
 
-    saveChatMessageInDb(message);
+    await saveChatMessageInDb(message);
+    if (editedMsgId || !message.message) return;
 
-    let mentions = getMentionIdsFromText(message.message)
+    let mentions = getMentionIdsFromText(message.message);
+    let recipients = new Set(mentions.userIds);
+    let authorId = message.author.id;
 
-    // add mentions to to inbox based on user mention
-    for (const memberId of mentions.userIds) {
-        if (memberId !== message?.author?.id) await addInboxMessage(memberId, {messageId: message.messageId}, "mention", `${memberId}-${message.messageId}`);
-    }
+    if (replyTo) recipients.add(replyTo);
 
-    // same for role mentions
-    for (let roleId of mentions.roleIds) {
-        roleId = Number(roleId);
+    for (let roleId of new Set(mentions.roleIds)) {
+        if (roleId === "1") continue;
+        if (roleId === "0" && !await hasPermission(authorId, "pingEveryone")) continue;
 
-        if (roleId === 1) continue; // offline role
-        if (roleId === 0) { // member role
-            if (!await hasPermission(message.id, "pingEveryone")) continue;
-        }
-
-        for (const memberId of serverconfig.serverroles[roleId]?.members || []) {
-            if (!memberId) continue;
-            if (await shouldIgnoreMember(serverconfig.servermembers[memberId])) continue;
-            if (message?.id === memberId) continue;
-
-            await addInboxMessage(memberId, {messageId: message.messageId}, "message", `${memberId}-${message.messageId}`);
+        for (let id of serverconfig.serverroles[roleId]?.members || []) {
+            recipients.add(String(id));
         }
     }
 
-    if (message?.reply) {
-        let repliedMessage = await getMessageObjectById(message.reply.messageId);
-        if (repliedMessage?.message && repliedMessage?.message?.author?.id !== message?.author?.id) await addInboxMessage(repliedMessage?.message?.author?.id, {messageId: message.messageId}, "mention", message.messageId);
+    recipients.delete(authorId);
+
+    for (let memberId of recipients) {
+        if (!serverconfig.servermembers[memberId]) continue;
+
+        try {
+            if (!await hasPermission(memberId, "viewChannel", message.channel)) continue;
+            await DCTS.Inbox.addMention(memberId, message.messageId, memberId === replyTo);
+        } catch (error) {
+            Logger.error(error);
+        }
     }
 }

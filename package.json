@@ -34,7 +34,7 @@
     "jsonwebtoken": "^9.0.3",
     "livekit-server-sdk": "^2.21.0",
     "multer": "^2.5.0",
-    "mysql2": "^3.27.0",
+    "mysql2": "^3.25.0",
     "node-fetch": "^3.3.2",
     "sanitize-html": "^2.19.0",
     "socket.io": "^4.8.4",

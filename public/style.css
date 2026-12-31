@@ -467,8 +467,16 @@ sortable-chosen.sortable-ghost {
     user-select: none;
 }
 
-.infolist-role > span{
+.infolist-role > .infolist-role-name {
     font-size: 14px;
+}
+
+.memberlist-member-info.name {
+    font-size: 1rem;
+}
+
+.memberlist-member-info.name span {
+    font-size: inherit;
 }
 
 .message-container .content iframe {

@@ -1,9 +1,12 @@
 function getMemberList() {
-    if(!UserManager.getChannel()) return;
+    const channelId = UserManager.getChannel();
+    if(!channelId) return;
 
-    // hehe
-    let infolist = document.getElementById("infolist");
-    if(localStorage.getItem("memberlist_html_cache") && infolist?.innerText?.trim()?.length  === 0) infolist.innerHTML = localStorage.getItem("memberlist_html_cache");
+    const infolist = document.getElementById("infolist");
+    const cacheScope = JSON.stringify([UserManager.getID(), UserManager.getGroup(), channelId]);
+    if (localStorage.getItem("memberlist_cache_scope") === cacheScope && !infolist?.textContent.trim()) {
+        if (infolist) infolist.innerHTML = localStorage.getItem("memberlist_html_cache") ?? "";
+    }
 
     Clock.start("memberlist_request")
     socket.emit("getMemberList", {
@@ -11,7 +14,7 @@ function getMemberList() {
         username: UserManager.getUsername(),
         icon: UserManager.getPFP(),
         token: UserManager.getToken(),
-        channel: UserManager.getChannel(),
+        channel: channelId,
         group: UserManager.getGroup()
     }, async function (response) {
         Clock.stop("memberlist_request")
@@ -40,8 +43,9 @@ function getMemberList() {
             // api event
             await EventDispatcher.send("getMemberList", {
                 members,
-                channelId: UserManager.getChannel()
+                channelId
             });
+            if (channelId !== UserManager.getChannel()) return;
 
             let rolesMap = {};
 
@@ -97,6 +101,7 @@ function getMemberList() {
                 });
             }
 
+            if (channelId !== UserManager.getChannel()) return;
             // only clear cache once we load
             if(!window?.firstInitMemberList){
                 infolist.innerHTML = "";
@@ -128,7 +133,7 @@ function getMemberList() {
 
         Clock.stop("memberlist_build")
 
-        // im a sneaky bastard >:)
+        localStorage.setItem("memberlist_cache_scope", cacheScope);
         localStorage.setItem("memberlist_html_cache", document.getElementById("infolist").innerHTML);
     });
 
@@ -275,7 +280,7 @@ function getMemberList() {
 
     function getRoleHTML(role){
         return `<div class="infolist-role" data-sort-id="${role.info.sortId}" data-role-id="${role.info.id}" title="${role.info.name}">
-                    <span style="color: ${role.info.color};background: ${role.info.background};background-clip: ${role.info.backgroundClip};">${role.info.name}</span>
+                    <span class="infolist-role-name" style="color: ${role.info.color};background: ${role.info.background};background-clip: ${role.info.backgroundClip};">${role.info.name}</span>
                     <hr style="
                     margin-bottom: 16px; 
                     border: none;

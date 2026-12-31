@@ -265,11 +265,11 @@ describe("[Frontend] Emoji picker", () => {
             return true;
         };
         const hash = "a".repeat(64);
-        const path = "/upload/" + hash + ".gif";
+        const path = "/upload/" + hash;
         const progressUpdates = [];
         const attachment = spyOn(ChatManager, "uploadFile").mockImplementation(async (files, type, options) => {
             options.onProgress(70);
-            return {ok: true, path};
+            return {ok: true, path, ext: "gif"};
         });
         window.UserManager = {
             getID: () => 42, getUsername: () => "test", getPFP: () => "",

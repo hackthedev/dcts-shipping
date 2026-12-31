@@ -547,12 +547,16 @@ function clearGifContainer(container) {
 const gifStarIcon = Icon.display("star");
 const gifUploadIcon = Icon.display("download");
 
-function getGifFromUrl(url) {
+function getGifFromUrl(url, isGif = false) {
     try {
         const target = new URL(url);
         if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return null;
         const match = target.pathname.match(/^\/upload\/([a-f0-9]{64})(?:_preview|_medium)?(?:\.gif)?$/i);
         if (target.origin === ChatManager.gifServer && match) return {fileHash: match[1].toLowerCase()};
+        if (target.origin === location.origin && match && (isGif || /\.gif$/i.test(target.pathname))) {
+            target.pathname = "/upload/" + match[1];
+            return {url: target.href, name: match[1]};
+        }
         if (/\.gif$/i.test(target.pathname)) return {url: target.href, name: target.pathname.split("/").pop()};
     } catch {}
     return null;
@@ -567,8 +571,17 @@ function getGifUrl(gif) {
 function getSavedGifs(key) {
     try {
         const gifs = JSON.parse(localStorage.getItem(key) ?? "[]");
-        return new Map(gifs.filter(gif => gif?.url ? getGifFromUrl(gif.url) : gif?.fileHash)
-            .map(gif => [getGifUrl(gif), gif]));
+        const saved = new Map();
+        for (const gif of gifs) {
+            if (gif?.url) {
+                const source = getGifFromUrl(gif.url, true);
+                if (!source) continue;
+                gif.url = source.url;
+                if (source.fileHash) gif.fileHash = source.fileHash;
+            }
+            if (gif?.url || gif?.fileHash) saved.set(getGifUrl(gif), gif);
+        }
+        return saved;
     } catch {
         return new Map();
     }
@@ -689,7 +702,7 @@ function addGifActions(entry, gif, saved, query, onChange, openUpload) {
 }
 
 function initGifEmbed(image) {
-    const gif = getGifFromUrl(image.dataset.originalUrl);
+    const gif = getGifFromUrl(image.dataset.originalUrl, image.dataset.gif === "true");
     if (!gif || image.parentElement?.classList.contains("gif-embed")) return;
 
     const entry = document.createElement("span");
@@ -957,11 +970,12 @@ function setupGifUpload(container, embed) {
                             if (request === upload) updateProgress("DCTS", percent);
                         }
                     });
-                    if (!attachment?.ok || !/^\/upload\/[a-f0-9]{64}\.gif$/i.test(attachment.path)) {
+                    const path = attachment?.path?.match(/^(\/upload\/[a-f0-9]{64})(?:\.gif)?$/i);
+                    if (!attachment?.ok || !path || (attachment.ext && !/^gif$/i.test(attachment.ext))) {
                         notice += " DCTS upload failed.";
                         return;
                     }
-                    link = new URL(attachment.path, location.origin).href;
+                    link = new URL(path[1], location.origin).href;
                 } else {
                     link = getGifUrl({fileHash: result.hash});
                 }

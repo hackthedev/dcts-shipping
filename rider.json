@@ -1,6 +1,6 @@
 {
     "packages": {
-        "@hackthedev/dsync-files": "1.0.19",
+        "@hackthedev/dsync-files": "1.0.2.3",
         "@hackthedev/dsync": "1.0.10",
         "@hackthedev/dsync-auth": "1.0.25",
         "@hackthedev/dsync-inbox": "1.0.1.9",

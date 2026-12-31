@@ -1126,6 +1126,13 @@ class ChatManager {
             }
 
             if (json.ok && json.path) {
+                // older servers still return the extension
+                const match = json.path.match(/^(\/upload\/[a-f0-9]{64})\.([a-z0-9_-]+)$/i);
+                if (match) {
+                    json.path = match[1];
+                    json.ext ??= match[2];
+                }
+
                 if (!onProgress && window?.showSystemMessage) {
                     showSystemMessage({
                         title: "File uploaded",

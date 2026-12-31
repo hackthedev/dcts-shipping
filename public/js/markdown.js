@@ -156,12 +156,15 @@ async function markdown(msg, msgid, edited = false) {
 
         if (!edited && isAlreadyLink(msg, url, msgid)) continue;
 
-        let isGif = getGifFromUrl(url)?.fileHash;
-
-        let [media, urlMeta] = isGif ? ["image"] : await Promise.all([
-            checkMediaTypeAsync(url),
-            getUrlMeta(url)
-        ]);
+        const target = new URL(url);
+        let media, urlMeta;
+        if (getGifFromUrl(url)?.fileHash) {
+            media = "image";
+        } else if (target.origin === location.origin && /^\/upload\/[a-f0-9]{64}$/i.test(target.pathname)) {
+            media = await getUploadType(url);
+        } else {
+            [media, urlMeta] = await Promise.all([checkMediaTypeAsync(url), getUrlMeta(url)]);
+        }
 
         if (url.includes("youtu.be") || url.includes("youtube.com/watch")) {
             msg = msg.replace(url, createYouTubeEmbed(url, msgid));
@@ -170,13 +173,13 @@ async function markdown(msg, msgid, edited = false) {
         }
 
         const encodedUrl = ChatTools.Sanitize.encodePlainText(url);
-        if (media === "image") {
+        if (media === "image" || media === "gif") {
             msg = msg.replace(
                 url,
                 () => ` <img decoding="async" loading="lazy" draggable="false" class="image-embed"
                          src="${ChatTools.Sanitize.encodePlainText(ChatManager.proxyUrl(url))}"
                          data-original-url="${encodedUrl}"
-                         data-media-type="image">`
+                         data-media-type="image" data-gif="${media === "gif"}">`
             );
             changed = true;
             continue;
@@ -227,6 +230,26 @@ function isElementVisible(element) {
         rect.bottom > 0 &&
         rect.left < window.innerWidth &&
         rect.right > 0;
+}
+
+async function getUploadType(url) {
+    const key = "uploadType_" + url;
+    const cached = localStorage.getItem(key);
+    if (cached) return cached;
+
+    try {
+        const response = await fetch(url, {method: "HEAD"});
+        if (!response.ok) return "unknown";
+
+        const mime = response.headers.get("Content-Type")?.split(";")[0];
+        if (!mime) return "unknown";
+
+        const type = mime === "image/gif" ? "gif" : mime.split("/")[0];
+        localStorage.setItem(key, type);
+        return type;
+    } catch {
+        return "unknown";
+    }
 }
 
 async function checkMediaTypeAsync(url) {

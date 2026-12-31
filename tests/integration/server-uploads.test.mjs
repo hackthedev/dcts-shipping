@@ -88,7 +88,7 @@ describe("File upload", () => {
         const res = await upload(content, { member: USER });
 
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ ok: true, exists: false, path: `/upload/${hash}.png` });
+        expect(res.body).toEqual({ ok: true, exists: false, hash, ext: "png", path: `/upload/${hash}` });
         expect(fs.readFileSync(`${uploadDir}/${hash}.png`).equals(content)).toBe(true);
         expect(ownFiles()).toEqual([`${hash}.png`]);
 
@@ -106,12 +106,14 @@ describe("File upload", () => {
         const hash = remember(content);
         fs.writeFileSync(`${uploadDir}/${hash}.wav`, content);
 
-        const res = await request(`/upload/${hash}.wav`, {headers: {Range: "bytes=12-19"}});
+        for (const suffix of ["", ".wav"]) {
+            const res = await request(`/upload/${hash}${suffix}`, {headers: {Range: "bytes=12-19"}});
 
-        expect(res.status).toBe(206);
-        expect(res.headers.get("accept-ranges")).toBe("bytes");
-        expect(res.headers.get("content-range")).toBe(`bytes 12-19/${content.length}`);
-        expect(Buffer.from(await res.arrayBuffer())).toEqual(content.subarray(12, 20));
+            expect(res.status).toBe(206);
+            expect(res.headers.get("accept-ranges")).toBe("bytes");
+            expect(res.headers.get("content-range")).toBe(`bytes 12-19/${content.length}`);
+            expect(Buffer.from(await res.arrayBuffer())).toEqual(content.subarray(12, 20));
+        }
     });
 
     test("uploading the same content again reuses the stored file", async () => {
@@ -123,7 +125,7 @@ describe("File upload", () => {
 
         expect(first.body.exists).toBe(false);
         expect(second.status).toBe(200);
-        expect(second.body).toEqual({ ok: true, exists: true, path: `/upload/${hash}.png` });
+        expect(second.body).toEqual({ ok: true, exists: true, hash, ext: "png", path: `/upload/${hash}` });
         expect(ownFiles().filter(file => file.startsWith(hash))).toEqual([`${hash}.png`]);
         expect(ownFiles().filter(file => file.startsWith(uploadPrefix))).toEqual([]);
     });
@@ -141,7 +143,7 @@ describe("File upload", () => {
 
         const second = await upload(content.subarray(half), { member: USER, id, chunk: 1, total: 2 });
         expect(second.status).toBe(200);
-        expect(second.body).toEqual({ ok: true, exists: false, path: `/upload/${hash}.png` });
+        expect(second.body).toEqual({ ok: true, exists: false, hash, ext: "png", path: `/upload/${hash}` });
         expect(fs.readFileSync(`${uploadDir}/${hash}.png`).equals(content)).toBe(true);
         expect(ownFiles().filter(file => file.startsWith(uploadPrefix))).toEqual([]);
     });
@@ -152,7 +154,8 @@ describe("File upload", () => {
         const res = await upload(content, { member: USER, name: "sec notes.txt" });
 
         expect(res.status).toBe(200);
-        expect(res.body.path).toBe(`/upload/${hash}.txt`);
+        expect(res.body.path).toBe(`/upload/${hash}`);
+        expect(res.body.ext).toBe("txt");
         expect(fs.readFileSync(`${uploadDir}/${hash}.txt`, "utf8")).toBe(content.toString());
     });
 

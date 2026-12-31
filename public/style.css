@@ -467,6 +467,10 @@ sortable-chosen.sortable-ghost {
     user-select: none;
 }
 
+.infolist-role span{
+    font-size: 14px;
+}
+
 .message-container .content iframe {
     float: left;
     display: block;

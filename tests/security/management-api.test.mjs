@@ -4,12 +4,12 @@ import {
     startManagementApi,
 } from "../../modules/functions/init/management.mjs";
 
-const TOKEN = "management-test-token-1234567890";
+const managementToken = "management-test-token-1234567890";
 let api;
 
 function authHeaders(extra = {}) {
     return {
-        Authorization: `Bearer ${TOKEN}`,
+        Authorization: `Bearer ${managementToken}`,
         ...extra,
     };
 }
@@ -18,7 +18,7 @@ beforeAll(async () => {
     api = await startManagementApi({
         workerManager: {},
         caddyManager: {},
-        token: TOKEN,
+        token: managementToken,
         logCredentials: false,
     });
 });
@@ -48,6 +48,24 @@ describe("Management API authentication", () => {
         expect(missing.status).toBe(401);
         expect(missing.headers.get("www-authenticate")).toBe("Bearer");
         expect(wrong.status).toBe(401);
+    });
+
+    test("accepts mixed-case Bearer and multiple spaces or tabs", async () => {
+        for (const prefix of ["bEaReR   ", "Bearer\t"]) {
+            const response = await fetch(`${api.url}/api/session`, {
+                headers: {Authorization: prefix + managementToken},
+            });
+            expect(response.status).toBe(200);
+        }
+    });
+
+    test("rejects a missing token, a missing separator and a different scheme", async () => {
+        for (const authorization of ["Bearer", `Bearer${managementToken}`, `Basic ${managementToken}`]) {
+            const response = await fetch(`${api.url}/api/session`, {
+                headers: {Authorization: authorization},
+            });
+            expect(response.status).toBe(401);
+        }
     });
 
     test("the session token authenticates management requests", async () => {
@@ -118,7 +136,7 @@ describe("Management API request handling", () => {
         const allowlistedApi = await startManagementApi({
             workerManager: {},
             caddyManager: {},
-            token: TOKEN,
+            token: managementToken,
             logCredentials: false,
             getIpWhitelist: () => ["127.0.0.1", "::1", "203.0.113.20"],
         });
@@ -145,7 +163,7 @@ describe("Management API request handling", () => {
         await expect(startManagementApi({
             workerManager: {},
             caddyManager: {},
-            token: TOKEN,
+            token: managementToken,
             host: "0.0.0.0",
             logCredentials: false,
         })).rejects.toThrow("only listen on localhost");

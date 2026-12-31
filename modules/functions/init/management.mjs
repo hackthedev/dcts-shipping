@@ -189,9 +189,15 @@ function managementIpWhitelist() {
 }
 
 function parseBearerToken(req) {
-    const authorization = String(req.headers.authorization ?? "");
-    const match = authorization.match(/^Bearer\s+(.+)$/i);
-    return match?.[1]?.trim() ?? "";
+    const authorization = req.headers.authorization;
+    if (typeof authorization !== "string") return "";
+
+    const scheme = "bearer";
+    if (authorization.slice(0, scheme.length).toLowerCase() !== scheme) return "";
+
+    const separator = authorization[scheme.length];
+    if (separator !== " " && separator !== "\t") return "";
+    return authorization.slice(scheme.length + 1).trim();
 }
 
 function requireManagementToken(req, expectedToken) {

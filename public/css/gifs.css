@@ -26,6 +26,10 @@
     flex: 1;
 }
 
+#gif-searchbar-input::-webkit-search-cancel-button {
+    filter: brightness(0) invert(1);
+}
+
 .gif-tags {
     min-width: 0;
     background: rgba(0, 0, 0, 0.2);

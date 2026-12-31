@@ -831,36 +831,7 @@ export function escapeHtml(text) {
     });
 }
 
-const gifSearchCache = new Map();
-
-export async function searchGif(search) {
-    let cached = gifSearchCache.get(search);
-    if (cached?.expires > Date.now()) return cached.result;
-
-    // using default locale of en_US
-    var search_url = `https://gifs.dcts.community/gifs/search/${encodeURIComponent(search)}/0/200`;
-    if(!search) search_url = `https://gifs.dcts.community/gifs/trending`;
-
-    let response = await fetch(search_url, {
-        signal: AbortSignal.timeout(5_000)
-    })
-
-    if(response.status !== 200){
-        return response;
-    }
-
-    let result = await response.json();
-    if (!Array.isArray(result?.gifs)) return result;
-
-    gifSearchCache.delete(search);
-    gifSearchCache.set(search, {result, expires: Date.now() + 2 * 60_000});
-
-    if (gifSearchCache.size > 25) {
-        gifSearchCache.delete(gifSearchCache.keys().next().value);
-    }
-
-    return result;
-}
+export {searchGif} from "./gifs.mjs";
 
 export function addMinutesToDate(date, minutes) {
     return new Date(date.getTime() + minutes * 60000);

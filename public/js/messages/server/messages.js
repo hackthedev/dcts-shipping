@@ -468,6 +468,7 @@ async function updateEditedMessage(message){
         + getMessageEditedHTML(message)
         + createMsgActions(message.messageId);
 
+    editElement.querySelectorAll("img.image-embed").forEach(initGifEmbed)
     editElement.querySelectorAll("video.video-embed, audio.audio-embed").forEach(initMediaPlayer)
 
     if (ChatTools.Scroll.isScrolledToBottom(getContentMainContainer())) ChatTools.Scroll.scrollDown(getContentMainContainer())

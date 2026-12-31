@@ -871,7 +871,8 @@ async function sendMessageToServer(authorId = UserManager.getID(),
     authorUsername = UserManager.getUsername(),
     pfp = UserManager.getPFP(),
     message,
-    bypassQuill = false) {
+    bypassQuill = false,
+    {standalone = false} = {}) {
     Clock.start("send_message");
     let isScrolledDown = ChatTools.Scroll.isScrolledToBottom(getContentMainContainer());
 
@@ -891,11 +892,11 @@ async function sendMessageToServer(authorId = UserManager.getID(),
         return
     }
 
-    replaceInlineEmojis();
-    await replaceInlineImagesInQuill();
-
-    if (bypassQuill === false) message = quill.root.innerHTML
-    //if(quill.root.innerText.trim().length !== 0) message = quill.root.innerHTML;
+    if (!standalone) {
+        replaceInlineEmojis();
+        await replaceInlineImagesInQuill();
+        if (!bypassQuill) message = quill.root.innerHTML;
+    }
 
     let msgPayload = {
         author: {
@@ -907,8 +908,8 @@ async function sendMessageToServer(authorId = UserManager.getID(),
         group: UserManager.getGroup(),
         category: UserManager.getCategory(),
         channel: UserManager.getChannel(),
-        editedMsgId: editMessageId,
-        replyMsgId: replyMessageId,
+        editedMsgId: standalone ? null : editMessageId,
+        replyMsgId: standalone ? null : replyMessageId,
         type: null,
     };
 
@@ -918,7 +919,7 @@ async function sendMessageToServer(authorId = UserManager.getID(),
     }
 
     // only send dcts messages and dispatch
-    let channelType = await getCurrentChannelType(UserManager.getChannel());
+    let channelType = await getCurrentChannelType(msgPayload.channel);
 
     await EventDispatcher.send("messageSend", {
         message: msgPayload,
@@ -927,7 +928,7 @@ async function sendMessageToServer(authorId = UserManager.getID(),
 
 
     if(channelType !== "text" && channelType != null){
-        resetEditorStates();
+        if (!standalone) resetEditorStates();
         return;
     }
 
@@ -952,13 +953,10 @@ async function sendMessageToServer(authorId = UserManager.getID(),
 
                 resolve(false)
             } else {
-                // mark channel as read
-                ChatManager.increaseChannelMarkerCount(UserManager.getChannel())
-                // mark channel as read
-                ChatManager.setChannelMarkerCounter(UserManager.getChannel())
+                ChatManager.increaseChannelMarkerCount(msgPayload.channel);
+                ChatManager.setChannelMarkerCounter(msgPayload.channel);
 
-                // reset all flags
-                resetEditorStates();
+                if (!standalone) resetEditorStates();
 
                 resolve(true);
             }

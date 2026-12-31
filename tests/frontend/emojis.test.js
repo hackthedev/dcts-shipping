@@ -24,9 +24,40 @@ describe("[Frontend] Emoji picker", () => {
     loadScript("../../public/js/core/purify.js", "DOMPurify");
     loadScript("../../public/js/libs/chat-tools/ChatTools.js", "ChatTools");
     loadScript("../../public/js/core/ChatManager.js", "ChatManager");
+    loadScript("../../public/js/libs/icons/Icons.js", "Icon");
     loadScript("../../public/js/emojis.js", "getEmojis", [
-        "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji", "createGifEntry"
+        "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji", "createGifEntry", "initGifEmbed"
     ]);
+
+    test("loaded icons stay hidden until the whole emoji picker is ready", () => {
+        const picker = document.createElement("div");
+        picker.style.visibility = "hidden";
+        picker.innerHTML = '<img class="emoji-group-icon"><img class="emoji"><img data-ignore-img-error>';
+        document.body.appendChild(picker);
+
+        const listeners = spyOn(document, "addEventListener");
+        ChatManager.registerImageErrorListener();
+        const handlers = listeners.mock.calls.slice();
+        listeners.mockRestore();
+
+        try {
+            for (const image of picker.querySelectorAll("img")) {
+                image.dispatchEvent(new window.Event("load"));
+                expect(window.getComputedStyle(image).visibility).toBe("hidden");
+            }
+            picker.style.visibility = "";
+            expect(window.getComputedStyle(picker.firstElementChild).visibility).toBe("visible");
+
+            const optional = picker.lastElementChild;
+            optional.dispatchEvent(new window.Event("error"));
+            expect(optional.style.visibility).toBe("hidden");
+            optional.dispatchEvent(new window.Event("load"));
+            expect(optional.style.visibility).toBe("");
+        } finally {
+            for (const args of handlers) document.removeEventListener(...args);
+            picker.remove();
+        }
+    });
 
     test("GIF visibility and blur are independent for each category", () => {
         const settings = ChatManager.Settings.getOptions("media");
@@ -109,6 +140,355 @@ describe("[Frontend] Emoji picker", () => {
         expect(pages).toBe(1);
     });
 
+    test("stars save GIFs per user and never send a message", async () => {
+        document.body.innerHTML = `
+            <div id="emoji-box-container">
+                <div id="emoji-box-header-container"></div>
+                <div id="emoji-entry-container"></div>
+                <div id="gif-entry-container"></div>
+            </div>
+        `;
+        let userId = 42;
+        const search = spyOn(window, "queryGifSearch").mockResolvedValue({
+            gifs: [{fileHash: "cat", title: "Happy cat"}, {fileHash: "dog", title: "Dog"}],
+            hasMore: false
+        });
+        const send = spyOn(window, "sendGif").mockImplementation(() => {});
+        window.UserManager = {getID: () => userId};
+        window.ElementLoader = {start() {}, stop() {}, setValue() {}};
+        window.requestAnimationFrame = callback => callback();
+        window.HTMLImageElement.prototype.decode = async function () {
+            Object.defineProperty(this, "naturalWidth", {value: 160});
+            Object.defineProperty(this, "naturalHeight", {value: 120});
+        };
+
+        try {
+            await window.getGifs();
+            expect(document.querySelector(".gif-upload").disabled).toBe(false);
+            expect(document.querySelector("#gif-searchbar .gif-upload + .gif-saved svg")).not.toBeNull();
+            const icon = document.createElement("span");
+            icon.innerHTML = Icon.display("star");
+            expect(document.querySelector("#gif-searchbar .gif-saved svg").isEqualNode(icon.firstChild)).toBe(true);
+            const star = document.querySelector(".gif-entry-wrapper .gif-upload + .gif-star");
+            expect(star.getAttribute("aria-pressed")).toBe("false");
+            star.click();
+            expect(star.getAttribute("aria-pressed")).toBe("true");
+            expect(send).not.toHaveBeenCalled();
+            window.closeEmojiBox();
+
+            userId = 43;
+            await window.getGifs();
+            await document.querySelector(".gif-saved").onclick();
+            expect(document.querySelector(".gif-empty")).not.toBeNull();
+            window.closeEmojiBox();
+
+            userId = 42;
+            await window.getGifs();
+            expect(document.querySelector(".gif-star").getAttribute("aria-pressed")).toBe("true");
+            const saved = document.querySelector(".gif-saved");
+            await saved.onclick();
+            expect(document.querySelectorAll(".gif-entry")).toHaveLength(1);
+            const input = document.getElementById("gif-searchbar-input");
+            input.value = "dog";
+            await input.oninput();
+            expect(document.querySelectorAll(".gif-entry")).toHaveLength(0);
+            input.value = "CAT";
+            await input.oninput();
+            expect(search).toHaveBeenCalledTimes(3);
+            document.querySelector(".gif-entry").click();
+            expect(send).toHaveBeenCalledWith("https://gifs.dcts.community/upload/cat");
+            document.querySelector(".gif-star").click();
+            expect(document.querySelector(".gif-empty")).not.toBeNull();
+            expect(send).toHaveBeenCalledTimes(1);
+            await saved.onclick();
+            expect(document.querySelector(".gif-star").getAttribute("aria-pressed")).toBe("false");
+        } finally {
+            search.mockRestore();
+            send.mockRestore();
+            window.closeEmojiBox();
+            window.localStorage.removeItem("savedGifs.42");
+            window.UserManager = userManager;
+            window.ElementLoader = loader;
+            window.requestAnimationFrame = requestFrame;
+            window.HTMLImageElement.prototype.decode = decode;
+        }
+    });
+
+    test("GIF embeds share stars with the picker and keep external GIFs behind the proxy", () => {
+        window.UserManager = {getID: () => 42};
+        const url = "https://gifs.dcts.community/upload/" + "f".repeat(64);
+        const external = "https://example.com/cat.gif?size=2";
+        try {
+            document.body.replaceChildren();
+            for (const source of [url, url + ".gif", external, "https://example.com/pic.png"]) {
+                const image = document.createElement("img");
+                image.dataset.originalUrl = source;
+                document.body.appendChild(image);
+                window.initGifEmbed(image);
+                window.initGifEmbed(image);
+            }
+            const stars = document.querySelectorAll(".gif-embed .gif-star");
+            expect(stars).toHaveLength(3);
+            expect(document.querySelectorAll(".gif-embed .gif-upload + .gif-star")).toHaveLength(3);
+            stars[0].click();
+            expect(stars[1].getAttribute("aria-pressed")).toBe("true");
+            stars[1].click();
+            expect(stars[0].getAttribute("aria-pressed")).toBe("false");
+            stars[2].click();
+            const saved = JSON.parse(window.localStorage.getItem("savedGifs.42"));
+            expect(saved).toHaveLength(1);
+            const entry = window.createGifEntry(saved[0], ChatManager.Settings.getOptions("media"));
+            expect(entry.querySelector("img").getAttribute("src")).toBe("/proxy?url=" + encodeURIComponent(external));
+        } finally {
+            window.localStorage.removeItem("savedGifs.42");
+            window.UserManager = userManager;
+        }
+    });
+
+    test("GIF uploads send once, respect moderation and stop on channel changes", async () => {
+        document.body.innerHTML = `
+            <div id="emoji-box-container">
+                <div id="emoji-box-header-container"></div>
+                <div id="emoji-entry-container"></div>
+                <div id="gif-entry-container"></div>
+            </div>
+        `;
+        const search = spyOn(window, "queryGifSearch").mockResolvedValue({gifs: []});
+        let channel = "chat";
+        const originalSend = window.sendMessageToServer;
+        const originalNotice = window.showSystemMessage;
+        const notices = [];
+        window.showSystemMessage = notice => notices.push(notice);
+        const messages = [];
+        window.sendMessageToServer = async (...args) => {
+            messages.push(args);
+            return true;
+        };
+        const hash = "a".repeat(64);
+        const path = "/upload/" + hash + ".gif";
+        const progressUpdates = [];
+        const attachment = spyOn(ChatManager, "uploadFile").mockImplementation(async (files, type, options) => {
+            options.onProgress(70);
+            return {ok: true, path};
+        });
+        window.UserManager = {
+            getID: () => 42, getUsername: () => "test", getPFP: () => "",
+            getGroup: () => "0", getCategory: () => "1", getChannel: () => channel
+        };
+        window.ElementLoader = {
+            start() {}, stop() {},
+            setValue(element, value) {
+                if (element.classList.contains("gif-upload-progress")) progressUpdates.push(value);
+            }
+        };
+        const originalRequest = window.XMLHttpRequest;
+        const create = window.URL.createObjectURL;
+        const revoke = window.URL.revokeObjectURL;
+        window.URL.createObjectURL = () => "blob:test";
+        let released = 0;
+        window.URL.revokeObjectURL = () => released++;
+        const requests = [];
+        window.XMLHttpRequest = class {
+            upload = {};
+            open(method, url) {
+                this.method = method;
+                this.url = url;
+            }
+            send(body) {
+                this.body = body;
+                requests.push(this);
+            }
+            abort() {
+                this.aborted = true;
+            }
+            respond(status, response) {
+                this.status = status;
+                this.response = response;
+                return this.onload();
+            }
+        };
+
+        try {
+            await window.getGifs();
+            const form = document.querySelector(".gif-upload-form");
+            document.querySelector(".gif-upload").click();
+            expect(form.hidden).toBe(false);
+            const submit = form.querySelector("button[type=submit]");
+            expect(submit.textContent).toBe("Upload & Send");
+            const status = form.querySelector("[role=status]");
+            const file = new window.File(["gif"], "cat.gif", {type: "image/gif"});
+            const drop = file => form.ondrop({preventDefault() {}, stopPropagation() {}, dataTransfer: {files: [file]}});
+            drop(new window.File(["text"], "test.txt"));
+            expect(submit.disabled).toBe(true);
+
+            drop(file);
+            const input = form.querySelector("input[type=text]");
+            const press = key => input.dispatchEvent(new window.KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
+            input.value = " Cat ";
+            expect(press("Enter")).toBe(false);
+            expect(input.value).toBe("");
+            input.value = "CAT";
+            press("Enter");
+            expect(form.querySelector(".gif-tags small").textContent).toBe("1 / 20");
+            input.value = "test";
+            press("Enter");
+            press("Backspace");
+            expect(form.querySelectorAll(".gif-tags button")).toHaveLength(1);
+            form.querySelector(".gif-tags button").click();
+            expect(form.querySelector(".gif-tags small").textContent).toBe("0 / 20");
+            input.value = "cat";
+            press("Enter");
+            input.value = "a&b";
+            expect(requests).toHaveLength(0);
+            submit.click();
+            submit.click();
+            expect(requests).toHaveLength(1);
+            const request = requests[0];
+            expect(request.method).toBe("POST");
+            expect(request.url.href).toBe("https://gifs.dcts.community/upload?tags=cat%2Ca%26b");
+            expect(request.body).toBe(file);
+            request.upload.onprogress({lengthComputable: true, loaded: 2, total: 4});
+            const progress = form.querySelector("[role=progressbar]");
+            expect(progress.hidden).toBe(false);
+            expect(progress.getAttribute("aria-valuenow")).toBe("50");
+            expect(progressUpdates.at(-1)).toBe(50);
+            expect(status.textContent).toContain("50%");
+            request.respond(429, {ok: false, error: "Upload limit reached"});
+            expect(status.textContent).toBe("Upload limit reached");
+            expect(progress.hidden).toBe(true);
+            expect(submit.disabled).toBe(false);
+
+            for (const result of [{status: "blocked"}, {status: "approved", hash: "../bad"}]) {
+                drop(file);
+                submit.click();
+                await requests.at(-1).respond(200, {ok: true, hash, ...result});
+                expect(status.textContent).toContain("isn’t available");
+            }
+
+            drop(file);
+            submit.click();
+            channel = "other";
+            await requests.at(-1).respond(200, {ok: true, hash, status: "approved"});
+            expect(status.textContent).toContain("Channel changed");
+            expect(messages).toHaveLength(0);
+            expect(attachment).not.toHaveBeenCalled();
+            channel = "chat";
+
+            drop(file);
+            submit.click();
+            await requests.at(-1).respond(200, {ok: true, hash, exists: true, status: "approved", path: "//other.example"});
+            expect(messages).toEqual([[42, "test", "", "https://gifs.dcts.community/upload/" + hash, true, {standalone: true}]]);
+            expect(attachment).not.toHaveBeenCalled();
+            expect(released).toBe(5);
+            expect(notices[0].title).toBe("Already uploaded to GiFz");
+
+            async function startUpload() {
+                await window.getGifs();
+                document.querySelector("#gif-searchbar .gif-upload").click();
+                const current = document.querySelector(".gif-upload-form");
+                current.ondrop({preventDefault() {}, stopPropagation() {}, dataTransfer: {files: [file]}});
+                current.querySelector("button[type=submit]").click();
+                return requests.at(-1);
+            }
+
+            const pending = await startUpload();
+            await pending.respond(200, {ok: true, hash, status: "pending"});
+            expect(attachment.mock.calls[0][0]).toEqual([file]);
+            expect(progressUpdates).toContain(70);
+            expect(messages[1][3]).toBe(window.location.origin + path);
+
+            const cancelled = await startUpload();
+            window.closeEmojiBox();
+            expect(cancelled.aborted).toBe(true);
+            await cancelled.respond(200, {ok: true, hash, status: "approved"});
+            expect(messages).toHaveLength(2);
+            expect(released).toBe(7);
+
+            await window.getGifs({fileHash: hash});
+            document.querySelector(".gif-back").click();
+            document.querySelector("#gif-searchbar .gif-upload").click();
+            expect(document.querySelector(".gif-upload-form button[type=submit]").textContent).toBe("Upload & Send");
+            window.closeEmojiBox();
+
+            for (const status of ["pending", "approved"]) {
+                const picker = document.getElementById("emoji-box-container");
+                picker.style.display = "flex";
+                await window.getGifs({fileHash: hash});
+                const embed = document.querySelector(".gif-upload-form");
+                expect(embed.hidden).toBe(false);
+                expect(embed.querySelector(".gif-attachment-note").hidden).toBe(true);
+                embed.ondrop({preventDefault() {}, stopPropagation() {}, dataTransfer: {files: [file]}});
+                const upload = embed.querySelector("button[type=submit]");
+                expect(upload.textContent).toBe("Upload");
+                upload.click();
+                expect(requests.at(-1).body).toBe(file);
+                await requests.at(-1).respond(429, {ok: false, error: "Upload limit reached"});
+                expect(picker.style.display).toBe("flex");
+                expect(embed.querySelector("[role=status]").textContent).toBe("Upload limit reached");
+                upload.click();
+                const exists = status === "approved";
+                await requests.at(-1).respond(200, {ok: true, hash, status, exists});
+                expect(picker.style.display).toBe("none");
+                expect(embed.isConnected).toBe(false);
+                expect(notices.at(-1).title).toBe(exists ? "Already uploaded to GiFz" : "Uploaded to GiFz");
+                expect(notices.at(-1).text).toBe(status === "pending" ? "Awaiting approval." : "");
+                expect(messages).toHaveLength(2);
+                expect(attachment).toHaveBeenCalledTimes(1);
+            }
+        } finally {
+            search.mockRestore();
+            attachment.mockRestore();
+            window.sendMessageToServer = originalSend;
+            window.showSystemMessage = originalNotice;
+            window.XMLHttpRequest = originalRequest;
+            window.URL.createObjectURL = create;
+            window.URL.revokeObjectURL = revoke;
+            window.UserManager = userManager;
+            window.ElementLoader = loader;
+        }
+    });
+
+    test("scrolling past filtered or repeated GIFs reaches the next page", async () => {
+        document.body.innerHTML = `
+            <div id="emoji-box-container">
+                <div id="emoji-box-header-container"></div>
+                <div id="emoji-entry-container"></div>
+                <div id="gif-entry-container"></div>
+            </div>
+        `;
+        const pages = [["first"], [], ["first"], ["second", "third"]];
+        const search = spyOn(window, "queryGifSearch").mockImplementation(async (query, page) => ({
+            gifs: pages[page].map(fileHash => ({fileHash})),
+            hasMore: page < pages.length - 1
+        }));
+        window.UserManager = {getID: () => 42};
+        window.ElementLoader = {start() {}, stop() {}, setValue() {}};
+        window.requestAnimationFrame = callback => callback();
+        window.HTMLImageElement.prototype.decode = async function () {
+            Object.defineProperty(this, "naturalWidth", {value: 160});
+            Object.defineProperty(this, "naturalHeight", {value: 120});
+        };
+
+        try {
+            await window.getGifs();
+            const results = document.querySelector(".gif-entries-scroll");
+            expect(results.querySelectorAll(".gif-entry")).toHaveLength(1);
+            results.scrollTop = 1;
+            results.dispatchEvent(new window.Event("scroll"));
+            for (let i = 0; i < 100 && results.infiniteLoad; i++) await Bun.sleep(5);
+            expect(search.mock.calls.map(args => args[1])).toEqual([0, 1, 2, 3]);
+            expect(results.querySelectorAll(".gif-entry")).toHaveLength(3);
+            expect(results.infiniteLoad).toBeNull();
+        } finally {
+            window.closeEmojiBox();
+            search.mockRestore();
+            window.UserManager = userManager;
+            window.ElementLoader = loader;
+            window.requestAnimationFrame = requestFrame;
+            window.HTMLImageElement.prototype.decode = decode;
+        }
+    });
+
     test("scrolling loads more images and search includes unloaded emojis", async () => {
         document.body.innerHTML = `
             <div id="emoji-box-container">
@@ -150,16 +530,19 @@ describe("[Frontend] Emoji picker", () => {
             }
         };
 
-        let selected, finishLoading;
-        const loading = new Promise(resolve => finishLoading = resolve);
-        window.HTMLImageElement.prototype.decode = () => loading;
+        let selected;
+        window.HTMLImageElement.prototype.decode = () => new Promise(() => {});
 
         const opened = getEmojis(emoji => selected = emoji);
         const picker = document.querySelector("#emoji-box-container");
-        expect(picker.style.visibility).toBe("hidden");
-        finishLoading();
-        await opened;
         expect(picker.style.visibility).toBe("");
+        expect(document.activeElement).toBe(picker.querySelector(".emoji-search-input"));
+        await opened;
+
+        const firstImage = picker.querySelector(".emoji-entry img");
+        expect(firstImage.classList.contains("loaded")).toBe(false);
+        firstImage.dispatchEvent(new window.Event("load"));
+        expect(firstImage.classList.contains("loaded")).toBe(true);
 
         const content = document.querySelector(".emoji-group-content");
         const firstPage = content.children.length;

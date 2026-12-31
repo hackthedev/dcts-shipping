@@ -43,8 +43,8 @@ async function updateMissingMeta() {
     let container = document.getElementById("content")
     await withScrollLock(container, null, () => {
         for (let { titleEl, descEl, urlMeta, embed, url } of updates) {
-            if (titleEl) titleEl.textContent = truncateText(urlMeta.meta.title || "", 75);
-            if (descEl) descEl.textContent = truncateText(urlMeta.meta.description || "", 300);
+            if (titleEl) titleEl.textContent = ChatTools.Sanitize.truncateText(urlMeta.meta.title || "", 75);
+            if (descEl) descEl.textContent = ChatTools.Sanitize.truncateText(urlMeta.meta.description || "", 300);
 
             embed.childNodes.forEach(n => {
                 if (n.nodeType === 3 && n.textContent.trim().includes(url)) {
@@ -85,7 +85,8 @@ async function updateMarkdownLinks(delay) {
             if (!marked.isMarkdown) continue
 
             let wrapper = document.createElement("div")
-            wrapper.innerHTML = sanitizeHtmlForRender(marked.message)
+            wrapper.innerHTML = ChatTools.Sanitize.forRender(marked.message)
+            wrapper.querySelectorAll("img.image-embed").forEach(initGifEmbed)
             wrapper.querySelectorAll("video.video-embed, audio.audio-embed").forEach(initMediaPlayer)
 
             let node = wrapper.firstElementChild || wrapper
@@ -145,7 +146,7 @@ function isURL(text) {
 async function markdown(msg, msgid, edited = false) {
     if (!msg || !msgid) return { isMarkdown: false, message: msg };
 
-    let urls = getUrlFromText(msg);
+    let urls = ChatTools.Media.getUrlFromText(msg);
     if (!urls?.length) return { isMarkdown: false, message: msg };
 
     let changed = false;
@@ -155,9 +156,7 @@ async function markdown(msg, msgid, edited = false) {
 
         if (!edited && isAlreadyLink(msg, url, msgid)) continue;
 
-        let proxy = ChatManager.proxyUrl(url);
-        let target = new URL(url);
-        let isGif = target.origin === ChatManager.gifServer && /^\/upload\/[a-f0-9]{64}(_preview|_medium)?$/i.test(target.pathname);
+        let isGif = getGifFromUrl(url)?.fileHash;
 
         let [media, urlMeta] = isGif ? ["image"] : await Promise.all([
             checkMediaTypeAsync(url),
@@ -170,12 +169,13 @@ async function markdown(msg, msgid, edited = false) {
             continue;
         }
 
+        const encodedUrl = ChatTools.Sanitize.encodePlainText(url);
         if (media === "image") {
             msg = msg.replace(
                 url,
-                ` <img decoding="async" loading="lazy" draggable="false" class="image-embed"
-                         src="${proxy}"
-                         data-original-url="${url}"
+                () => ` <img decoding="async" loading="lazy" draggable="false" class="image-embed"
+                         src="${ChatTools.Sanitize.encodePlainText(ChatManager.proxyUrl(url))}"
+                         data-original-url="${encodedUrl}"
                          data-media-type="image">`
             );
             changed = true;
@@ -184,8 +184,8 @@ async function markdown(msg, msgid, edited = false) {
 
         if (media === "audio" || media === "video") {
             msg = msg.replace(url, () => `<${media} class="${media}-embed" controls
-                        src="${encodePlainText(proxy)}"
-                        data-original-url="${encodePlainText(url)}"
+                        src="${ChatTools.Sanitize.encodePlainText(ChatManager.proxyUrl(url))}"
+                        data-original-url="${encodedUrl}"
                         data-media-type="${media}"></${media}>`);
             changed = true;
             continue;
@@ -196,24 +196,24 @@ async function markdown(msg, msgid, edited = false) {
             <div class="markdown-urlEmbed-container">
                 <a class="markdown-urlEmbed"
                    data-media-type="link"
-                   data-original-url="${url}"
-                   href="${url}" ${url.startsWith(location.origin) ? "" : 'target="_blank"'}>
+                   data-original-url="${encodedUrl}"
+                   href="${encodedUrl}" ${url.startsWith(location.origin) ? "" : 'target="_blank"'}>
                     <span class="meta-info title">
-                        ${urlMeta?.meta?.title ? stripHTML(truncateText(urlMeta.meta.title, 75)) : ""}
+                        ${ChatTools.Sanitize.stripHTML(ChatTools.Sanitize.truncateText(urlMeta.meta.title, 75))}
                     </span>
                     <span class="meta-info description">
-                        ${urlMeta?.meta?.description ? stripHTML(truncateText(urlMeta.meta.description, 300)) : ""}
+                        ${ChatTools.Sanitize.stripHTML(ChatTools.Sanitize.truncateText(urlMeta.meta.description, 300))}
                     </span>
                 </a>
             </div>`;
 
-            msg = msg.replace(url, embed);
+            msg = msg.replace(url, () => embed);
             changed = true;
             continue;
         }
 
         msg = msg.replace(url,
-            `<a draggable="false" data-media-type="link" data-message-id="${msgid.replace("msg-", "")}" href="${url}" ${url.startsWith(location.origin) ? "" : "target=\"_blank\""}> ${unescapeHtmlEntities(stripHTML(url))} </a>`
+            () => `<a draggable="false" data-media-type="link" data-message-id="${msgid.replace("msg-", "")}" href="${encodedUrl}" ${url.startsWith(location.origin) ? "" : "target=\"_blank\""}> ${encodedUrl} </a>`
         );
         changed = true;
     }

@@ -260,7 +260,7 @@ function parseEmojiFilename(filename) {
     };
 }
 
-function showEmojiPicker(x, y, callback, reverseHeight = false) {
+function showEmojiPicker(x, y, callback, reverseHeight = false, gif = null) {
     var emojiBox = document.getElementById("emoji-box-container");
     if (!emojiBox) {
         emojiBox = document.createElement("div");
@@ -288,8 +288,13 @@ function showEmojiPicker(x, y, callback, reverseHeight = false) {
         closeEmojiBox();
     } else {
         emojiBox.style.display = "flex";
-        selectEmojiTab(document.getElementById("emoji-box-emojis"))
-        getEmojis(callback)
+        if (gif) {
+            selectEmojiTab(document.getElementById("emoji-box-gifs"));
+            getGifs(gif);
+        } else {
+            selectEmojiTab(document.getElementById("emoji-box-emojis"));
+            getEmojis(callback);
+        }
         emojiBox.style.position = "fixed";
 
         const margin = 8;
@@ -499,7 +504,8 @@ function loadPickerEntries(container, loadPage, displayPage = batch => container
         const hasMore = await loadPage(batch, page);
         if (!container.isConnected || container.infiniteLoad !== loadMore) return;
 
-        if (batch.childElementCount) {
+        const empty = !batch.childElementCount;
+        if (!empty) {
             await displayPage(batch);
             if (container.infiniteLoad !== loadMore) return;
         } else if (!container.childElementCount && !hasMore) {
@@ -511,7 +517,7 @@ function loadPickerEntries(container, loadPage, displayPage = batch => container
 
         if (!hasMore) {
             container.infiniteLoad = null;
-        } else if (container.clientHeight && container.scrollHeight <= container.clientHeight) {
+        } else if (empty || (container.clientHeight && ChatTools.Scroll.isScrolledToBottom(container, container.scrollTop ? 120 : 0))) {
             await loadMore();
         }
     }
@@ -521,6 +527,7 @@ function loadPickerEntries(container, loadPage, displayPage = batch => container
 }
 
 function clearGifContainer(container) {
+    container.querySelector(".gif-upload-form")?.reset();
     let expires = Date.now() + 5 * 60_000;
 
     for (let image of container.querySelectorAll(".gif-entries:nth-child(-n+2) img.gif-entry")) {
@@ -537,12 +544,50 @@ function clearGifContainer(container) {
     container.replaceChildren();
 }
 
-function createGifEntry(gif, settings) {
-    const type = gif.isNSFW ? "NSFW" : gif.isSensitive ? "Sensitive" : null;
-    if (type && !settings[`enable${type}Gifs`].value) return null;
+const gifStarIcon = Icon.display("star");
+const gifUploadIcon = Icon.display("download");
 
+function getGifFromUrl(url) {
+    try {
+        const target = new URL(url);
+        if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return null;
+        const match = target.pathname.match(/^\/upload\/([a-f0-9]{64})(?:_preview|_medium)?(?:\.gif)?$/i);
+        if (target.origin === ChatManager.gifServer && match) return {fileHash: match[1].toLowerCase()};
+        if (/\.gif$/i.test(target.pathname)) return {url: target.href, name: target.pathname.split("/").pop()};
+    } catch {}
+    return null;
+}
+
+function getGifUrl(gif) {
+    if (gif.url) return gif.url;
     const server = gif.host ? `https://${gif.host}` : ChatManager.gifServer;
-    const url = ChatTools.Sanitize.stripHTML(`${server}/upload/${gif.fileHash}`);
+    return ChatTools.Sanitize.stripHTML(`${server}/upload/${gif.fileHash}`);
+}
+
+function getSavedGifs(key) {
+    try {
+        const gifs = JSON.parse(localStorage.getItem(key) ?? "[]");
+        return new Map(gifs.filter(gif => gif?.url ? getGifFromUrl(gif.url) : gif?.fileHash)
+            .map(gif => [getGifUrl(gif), gif]));
+    } catch {
+        return new Map();
+    }
+}
+
+function getGifType(gif) {
+    return gif.isNSFW ? "NSFW" : gif.isSensitive ? "Sensitive" : null;
+}
+
+function isGifEnabled(gif, settings) {
+    const type = getGifType(gif);
+    return !type || settings[`enable${type}Gifs`].value;
+}
+
+function createGifEntry(gif, settings) {
+    if (!isGifEnabled(gif, settings)) return null;
+
+    const type = getGifType(gif);
+    const url = getGifUrl(gif);
 
     const wrapper = document.createElement("div");
     wrapper.className = "gif-entry-wrapper";
@@ -555,7 +600,7 @@ function createGifEntry(gif, settings) {
         image = document.createElement("img");
         image.className = "gif-entry";
         image.referrerPolicy = "no-referrer";
-        image.src = ChatManager.proxyUrl(`${url}_preview`);
+        image.src = ChatManager.proxyUrl(gif.url ? url : `${url}_preview`);
         image.dataset.proxied = "1";
         image.dataset.originalUrl = url;
         image.onclick = () => sendGif(url);
@@ -585,7 +630,388 @@ window.addEventListener("storage", event => {
     input.oninput();
 });
 
-function getGifs() {
+function addGifActions(entry, gif, saved, query, onChange, openUpload) {
+    const storageKey = "savedGifs." + UserManager.getID();
+    saved ??= getSavedGifs(storageKey);
+    const url = getGifUrl(gif);
+    const star = document.createElement("button");
+    star.type = "button";
+    star.className = "gif-star";
+    star.innerHTML = gifStarIcon;
+    star.dataset.gifUrl = url;
+
+    function updateStar(star, active) {
+        star.setAttribute("aria-pressed", active);
+        star.title = active ? "Remove from saved GIFs" : "Save GIF";
+        star.setAttribute("aria-label", star.title);
+    }
+
+    updateStar(star, saved.has(url));
+    star.onclick = event => {
+        event.stopPropagation();
+        const gifs = getSavedGifs(storageKey);
+        if (!gifs.delete(url)) {
+            const {fileHash, host, isSensitive, isNSFW, name, title, tags} = gif;
+            gifs.set(url, {url: gif.url, fileHash, host, isSensitive, isNSFW, name, title, tags, query});
+        }
+
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...gifs.values()]));
+        } catch {
+            showSystemMessage({title: "Couldn't update saved GIFs", type: "error", duration: 3000});
+            return;
+        }
+
+        for (const button of document.querySelectorAll(".gif-star")) {
+            if (button.dataset.gifUrl === url) updateStar(button, gifs.has(url));
+        }
+        onChange?.();
+    };
+    const upload = document.createElement("button");
+    upload.type = "button";
+    upload.className = "gif-upload";
+    upload.innerHTML = gifUploadIcon;
+    upload.title = "Upload GIF";
+    upload.setAttribute("aria-label", upload.title);
+    upload.onclick = event => {
+        event.stopPropagation();
+        if (openUpload) return openUpload(gif);
+        const rect = upload.getBoundingClientRect();
+        closeEmojiBox();
+        showEmojiPicker(rect.right, rect.bottom, null, false, gif);
+    };
+
+    const actions = document.createElement("span");
+    actions.className = "gif-actions";
+    actions.ondblclick = event => event.stopPropagation();
+    actions.append(upload, star);
+    entry.appendChild(actions);
+}
+
+function initGifEmbed(image) {
+    const gif = getGifFromUrl(image.dataset.originalUrl);
+    if (!gif || image.parentElement?.classList.contains("gif-embed")) return;
+
+    const entry = document.createElement("span");
+    entry.className = "gif-embed";
+    image.replaceWith(entry);
+    entry.appendChild(image);
+    addGifActions(entry, gif);
+}
+
+function getGifChannel() {
+    if (typeof sendMessageToServer !== "function" || !UserManager.getChannel() || !UserManager.getCategory()) return null;
+    return JSON.stringify([UserManager.getID(), UserManager.getGroup(), UserManager.getCategory(), UserManager.getChannel()]);
+}
+
+function setupGifTags(form) {
+    const editor = form.querySelector(".gif-tags");
+    const input = editor.querySelector("input");
+    const count = editor.querySelector("small");
+    const tags = new Set();
+    const maxTags = 20;
+
+    function updateCount() {
+        count.textContent = tags.size + " / " + maxTags;
+        input.setCustomValidity("");
+    }
+
+    function addTag() {
+        const tag = input.value.trim().toLowerCase();
+        if (tag && !tags.has(tag)) {
+            if (tags.size >= maxTags || tag.length > 64 || tag.includes(",")) {
+                input.setCustomValidity(tags.size >= maxTags ? "Use up to 20 tags." :
+                    tag.length > 64 ? "Use up to 64 characters per tag." : "Press Enter after each tag.");
+                input.reportValidity();
+                return false;
+            }
+
+            tags.add(tag);
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = tag + " ×";
+            button.setAttribute("aria-label", "Remove " + tag);
+            button.onclick = event => {
+                event.stopPropagation();
+                tags.delete(tag);
+                button.remove();
+                updateCount();
+                input.focus();
+            };
+            input.before(button);
+        }
+        input.value = "";
+        updateCount();
+        return true;
+    }
+
+    input.oninput = () => input.setCustomValidity("");
+    input.onkeydown = event => {
+        if (event.isComposing) return;
+        if (event.key === "Backspace" && !input.value) input.previousElementSibling?.click();
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        addTag();
+    };
+    form.addEventListener("reset", () => {
+        tags.clear();
+        editor.querySelectorAll("button").forEach(button => button.remove());
+        updateCount();
+    });
+    updateCount();
+    return {tags, addTag};
+}
+
+function setupGifUpload(container, embed) {
+    const form = container.querySelector(".gif-upload-form");
+    const picker = form.querySelector("input[type=file]");
+    const choose = form.querySelector(".gif-choose");
+    const preview = choose.querySelector("img");
+    const name = choose.querySelector("span");
+    const tagEditor = form.querySelector(".gif-tags");
+    const {tags, addTag} = setupGifTags(form);
+    const status = form.querySelector("[role=status]");
+    const progress = form.querySelector(".gif-upload-progress");
+    const submit = form.querySelector("button[type=submit]");
+    let channel;
+    const back = form.querySelector(".gif-back");
+    let file;
+    let request;
+    let download;
+    let attachmentUpload;
+
+    function openUpload(gif) {
+        channel = embed ? null : getGifChannel();
+        submit.textContent = channel ? "Upload & Send" : "Upload";
+        form.querySelector("strong").textContent = channel ? "Send GIF to this channel" : "Upload GIF";
+        form.querySelector(".gif-attachment-note").hidden = !channel;
+        form.hidden = false;
+        if (gif) loadGif(gif);
+        else choose.focus();
+    }
+
+    function resetPreview() {
+        if (preview.src) URL.revokeObjectURL(preview.src);
+        preview.removeAttribute("src");
+        preview.hidden = true;
+        name.textContent = "Choose or drop a GIF";
+        file = null;
+        submit.disabled = true;
+        submit.hidden = false;
+        download?.abort();
+        download = null;
+        status.textContent = "";
+    }
+
+    function chooseFile(selected) {
+        if (!selected || request) return;
+        resetPreview();
+        tagEditor.disabled = false;
+        if (!selected.size || (selected.type ? selected.type !== "image/gif" : !/\.gif$/i.test(selected.name))) {
+            status.textContent = "Choose a non-empty GIF file.";
+            return;
+        }
+
+        file = selected;
+        preview.src = URL.createObjectURL(file);
+        preview.hidden = false;
+        name.textContent = file.name + " · " + Math.ceil(file.size / 1024) + " KB";
+        submit.disabled = false;
+    }
+
+    function updateProgress(target, percent) {
+        const label = "Uploading to " + target;
+        progress.setAttribute("aria-label", label);
+        if (percent == null) progress.removeAttribute("aria-valuenow");
+        else progress.setAttribute("aria-valuenow", percent);
+        ElementLoader.setValue(progress, percent);
+        status.textContent = percent == null ? label + "…" : label + " · " + percent + "%";
+    }
+
+    function setUploading(active) {
+        choose.disabled = active;
+        tagEditor.disabled = active;
+        submit.disabled = active;
+        back.textContent = active ? "Cancel" : "Back";
+        progress.hidden = !active;
+        if (active) {
+            ElementLoader.start(progress, {style: "linear", color: "currentColor", height: 4});
+            updateProgress("GiFz", null);
+        } else {
+            ElementLoader.stop(progress);
+            request = null;
+            attachmentUpload = null;
+        }
+    }
+
+    container.querySelector("#gif-searchbar .gif-upload").onclick = () => openUpload();
+    form.onreset = () => {
+        embed = null;
+        request?.abort();
+        attachmentUpload?.abort();
+        setUploading(false);
+        resetPreview();
+        form.hidden = true;
+        container.querySelector(".gif-upload").focus();
+    };
+    choose.onclick = () => picker.click();
+    picker.onchange = () => {
+        chooseFile(picker.files[0]);
+        picker.value = "";
+    };
+    form.ondragover = event => event.preventDefault();
+    form.ondrop = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        chooseFile(event.dataTransfer.files[0]);
+    };
+
+    async function loadGif(gif) {
+        status.textContent = "Loading GIF…";
+        const controller = new AbortController();
+        download = controller;
+        try {
+            const response = await fetch(ChatManager.proxyUrl(getGifUrl(gif)), {
+                signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer"
+            });
+            if (!response.ok) throw new Error();
+            const blob = await response.blob();
+            const signature = await blob.slice(0, 6).text();
+            if (controller.signal.aborted) return;
+            if (signature !== "GIF87a" && signature !== "GIF89a") throw new Error();
+            chooseFile(new File([blob], "image.gif", {type: "image/gif"}));
+        } catch {
+            if (!controller.signal.aborted) status.textContent = "Couldn’t load this GIF. Choose a file instead.";
+        }
+    }
+
+    if (embed) openUpload(embed);
+
+    form.onsubmit = event => {
+        event.preventDefault();
+        if (request || !file || submit.hidden || !addTag()) return;
+
+        if (channel && channel !== getGifChannel()) {
+            status.textContent = "Channel changed. Reopen the upload in the right channel.";
+            return;
+        }
+
+        const url = new URL("/upload", ChatManager.gifServer);
+        if (tags.size) url.searchParams.set("tags", [...tags].join(","));
+
+        request = new XMLHttpRequest();
+        request.open("POST", url);
+        request.responseType = "json";
+        request.timeout = 120000;
+        const upload = request;
+        request.upload.onprogress = event => {
+            if (request === upload && event.lengthComputable && event.total) {
+                updateProgress("GiFz", Math.round(event.loaded / event.total * 100));
+            }
+        };
+        request.onerror = request.ontimeout = () => {
+            setUploading(false);
+            status.textContent = "Couldn’t reach GiFz. Try again.";
+        };
+        request.onload = async () => {
+            if (request !== upload) return;
+            const result = upload.response;
+            if (upload.status !== 200 || !result?.ok) {
+                setUploading(false);
+                status.textContent = result?.error || (upload.status === 413 ? "File too large." : "Upload failed. Try again.");
+                return;
+            }
+
+            const validHash = /^[a-f0-9]{64}$/.test(result.hash);
+            const pending = validHash && result.status === "pending";
+            const approved = validHash && result.status === "approved";
+            if (embed && (pending || approved)) {
+                closeEmojiBox();
+                showSystemMessage({
+                    title: result.exists ? "Already uploaded to GiFz" : "Uploaded to GiFz",
+                    text: pending ? "Awaiting approval." : ""
+                });
+                return;
+            }
+
+            let notice = result.exists ? "Already uploaded to GiFz." : "Uploaded to GiFz.";
+            if (pending) notice += " Awaiting approval.";
+            if (!pending && !approved) notice = "This GIF isn’t available for sharing.";
+
+            try {
+                if (!channel || (!approved && !pending)) return;
+                if (channel !== getGifChannel()) {
+                    notice = "Channel changed. GIF not sent.";
+                    return;
+                }
+
+                let link;
+                if (pending) {
+                    // GiFz links only work after approval
+                    attachmentUpload = new AbortController();
+                    updateProgress("DCTS", null);
+                    const attachment = await ChatManager.uploadFile([file], "upload", {
+                        signal: attachmentUpload.signal,
+                        onProgress: percent => {
+                            if (request === upload) updateProgress("DCTS", percent);
+                        }
+                    });
+                    if (!attachment?.ok || !/^\/upload\/[a-f0-9]{64}\.gif$/i.test(attachment.path)) {
+                        notice += " DCTS upload failed.";
+                        return;
+                    }
+                    link = new URL(attachment.path, location.origin).href;
+                } else {
+                    link = getGifUrl({fileHash: result.hash});
+                }
+
+                if (request !== upload) return;
+                if (channel !== getGifChannel()) {
+                    notice = "Channel changed. GIF not sent.";
+                    return;
+                }
+
+                ElementLoader.setValue(progress, 100);
+                progress.setAttribute("aria-valuenow", "100");
+                status.textContent = "Sending GIF…";
+                const sent = await sendMessageToServer(UserManager.getID(), UserManager.getUsername(), UserManager.getPFP(), link, true, {standalone: true});
+                if (!sent) {
+                    notice += " Couldn’t send the GIF.";
+                    return;
+                }
+                if (result.exists) {
+                    showSystemMessage({
+                        title: "Already uploaded to GiFz",
+                        text: pending ? "Awaiting approval. Sent as a DCTS attachment." : "Sent the existing GIF.",
+                        type: "neutral"
+                    });
+                }
+                if (request === upload) closeEmojiBox();
+            } catch {
+                notice += " Couldn’t send the GIF.";
+            } finally {
+                if (request === upload) {
+                    setUploading(false);
+                    submit.hidden = true;
+                    tagEditor.disabled = true;
+                    status.textContent = notice;
+                }
+            }
+        };
+
+        setUploading(true);
+        request.send(file);
+    };
+    return openUpload;
+}
+
+const pickerSearchIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="10.5" cy="10.5" r="7.5"/>
+    <path d="m16 16 5 5"/>
+</svg>`;
+
+function getGifs(gif = null) {
     const header = getEmojiPickerHeaderElement();
     const gifContainer = document.getElementById("gif-entry-container");
     getEmojiContainerElement().querySelector(".emoji-variants")?.remove();
@@ -593,18 +1019,56 @@ function getGifs() {
     gifContainer.style.display = "flex";
 
     let existingSearch = gifContainer.querySelector("#gif-searchbar-input");
-    if (existingSearch) return existingSearch.focus();
+    if (existingSearch) {
+        gifContainer.querySelector(".gif-upload-form").reset();
+        return existingSearch.focus();
+    }
 
     gifContainer.innerHTML = `
+        <form class="gif-upload-form" hidden>
+            <strong>Upload GIF</strong>
+            <span>GiFz records your IP and publishes approved GIFs.<span class="gif-attachment-note" hidden> Pending GIFs are sent as DCTS attachments.</span></span>
+            <input type="file" accept="image/gif,.gif" hidden>
+            <button type="button" class="gif-choose">
+                <img alt="" hidden>
+                <span>Choose or drop a GIF</span>
+            </button>
+            <fieldset class="gif-tags" aria-label="Optional GIF tags">
+                <input type="text" aria-label="GIF tags" placeholder="Add a tag and press Enter" autocomplete="off" enterkeyhint="enter">
+                <small></small>
+            </fieldset>
+            <div class="gif-upload-progress" role="progressbar" hidden></div>
+            <div role="status"></div>
+            <div class="gif-upload-actions">
+                <button type="reset" class="gif-back">Back</button>
+                <button type="submit" disabled>Upload</button>
+            </div>
+        </form>
+
         <div id="gif-searchbar">
-            <input autocomplete="off" id="gif-searchbar-input" placeholder="Search GIFs..." type="text">
+            <label class="picker-search">
+                ${pickerSearchIcon}
+                <input autocomplete="off" id="gif-searchbar-input" placeholder="Search GIFs" type="search" aria-label="Search GIFs">
+            </label>
+            <div class="gif-header-actions">
+                <button type="button" class="gif-upload" title="Upload GIF" aria-label="Upload GIF">
+                    ${gifUploadIcon}
+                </button>
+                <button type="button" class="gif-saved" aria-pressed="false" title="Saved GIFs" aria-label="Saved GIFs">
+                    ${gifStarIcon}
+                </button>
+            </div>
         </div>
 
         <div class="gif-entries-scroll"></div>
     `;
 
+    const openUpload = setupGifUpload(gifContainer, gif);
     const input = gifContainer.querySelector("#gif-searchbar-input");
     const results = gifContainer.querySelector(".gif-entries-scroll");
+    const savedButton = gifContainer.querySelector(".gif-saved");
+    const storageKey = `savedGifs.${UserManager.getID()}`;
+    let savedOnly = false;
     let searchTimeout;
     let request = 0;
 
@@ -650,9 +1114,29 @@ function getGifs() {
 
         const query = input.value.trim();
         const settings = ChatManager.Settings.getOptions("media");
+        const saved = getSavedGifs(storageKey);
+        const seen = new Set();
         let allGifs;
 
-        if (results.childElementCount) clearGifContainer(results);
+        clearGifContainer(results);
+        if (savedOnly) {
+            const term = query.toLowerCase();
+            const gifs = [...saved.values()].reverse().filter(gif => {
+                if (!isGifEnabled(gif, settings)) return false;
+                return [gif.name, gif.title, gif.tags, gif.query].join(" ").toLowerCase().includes(term);
+            });
+            if (!gifs.length) {
+                results.infiniteLoad = null;
+                const empty = document.createElement("div");
+                empty.className = "gif-empty";
+                empty.textContent = term ? "No matching saved GIFs" : saved.size
+                    ? "No saved GIFs match your media settings."
+                    : "Star a GIF to save it here.";
+                results.appendChild(empty);
+                return;
+            }
+            allGifs = {gifs};
+        }
 
         return loadPickerEntries(results, async (batch, page) => {
             const current = ++request;
@@ -668,7 +1152,7 @@ function getGifs() {
             let {gifs, hasMore} = response;
             if (!gifs?.length) {
                 ElementLoader.stop(header);
-                return;
+                return hasMore;
             }
 
             if (hasMore == null) {
@@ -679,10 +1163,20 @@ function getGifs() {
             }
 
             for (const gif of gifs) {
-                if (!gif?.fileHash) continue;
+                if (!gif?.fileHash && !(savedOnly && gif?.url)) continue;
+
+                const url = getGifUrl(gif);
+                if (seen.has(url)) continue;
 
                 const entry = createGifEntry(gif, settings);
-                if (entry) batch.appendChild(entry);
+                if (!entry) continue;
+                seen.add(url);
+                addGifActions(entry, gif, saved, query, () => {
+                    if (!savedOnly) return;
+                    cancelSearch();
+                    search();
+                }, openUpload);
+                batch.appendChild(entry);
             }
 
             await waitForPickerImages(batch, percent => {
@@ -696,15 +1190,30 @@ function getGifs() {
         }, displayGifsInPicker);
     }
 
-    input.oninput = () => {
+    function cancelSearch() {
         request++;
         results.infiniteLoad = null;
         ElementLoader.stop(header);
         clearTimeout(searchTimeout);
+    }
+
+    savedButton.onclick = () => {
+        cancelSearch();
+        savedOnly = !savedOnly;
+        savedButton.setAttribute("aria-pressed", savedOnly);
+        input.value = "";
+        input.placeholder = savedOnly ? "Search saved GIFs" : "Search GIFs";
+        input.setAttribute("aria-label", savedOnly ? "Search saved GIFs" : "Search GIFs");
+        return search();
+    };
+
+    input.oninput = () => {
+        cancelSearch();
+        if (savedOnly) return search();
         searchTimeout = setTimeout(search, 400);
     };
 
-    input.focus();
+    if (!gif) input.focus();
     return search();
 }
 
@@ -813,13 +1322,12 @@ async function getEmojis(callback = null) {
         return;
     }
 
-    const emojiBox = getEmojiContainerElement();
-    emojiBox.style.visibility = "hidden";
     emojiContainer.innerHTML = `
         <div class="emoji-group-bar"></div>
-        <div class="emoji-search-wrap">
-            <input class="emoji-search-input" type="text" placeholder="Search emojis..." autocomplete="off">
-        </div>
+        <label class="picker-search">
+            ${pickerSearchIcon}
+            <input class="emoji-search-input" type="text" placeholder="Search emojis" aria-label="Search emojis" autocomplete="off">
+        </label>
         <div class="emoji-group-content"></div>
     `;
 
@@ -827,7 +1335,11 @@ async function getEmojis(callback = null) {
     const input = emojiContainer.querySelector(".emoji-search-input");
     const content = emojiContainer.querySelector(".emoji-group-content");
 
-    if (!emojiGroups.length) await fetchEmojis();
+    input.focus({preventScroll: true});
+    if (!emojiGroups.length) {
+        content.textContent = "Loading emojis…";
+        await fetchEmojis();
+    }
     if (!input.isConnected) return;
 
     let activeGroup = emojiGroups[0];
@@ -858,7 +1370,7 @@ async function getEmojis(callback = null) {
     function displayEmojis() {
         const query = input.value.trim();
         const entries = query ? searchEmojis(query) : activeGroup?.emojis ?? [];
-        const limit = 72;
+        const limit = 24;
 
         return loadPickerEntries(content, async (batch, page) => {
             closeVariants();
@@ -872,6 +1384,8 @@ async function getEmojis(callback = null) {
 
                 const image = document.createElement("img");
                 image.className = "emoji";
+                image.decoding = "async";
+                image.onload = () => image.classList.add("loaded");
                 image.src = getEmojiSource(selected);
                 image.alt = selected.name;
                 image.draggable = false;
@@ -887,7 +1401,6 @@ async function getEmojis(callback = null) {
                 batch.appendChild(entry);
             }
 
-            await waitForPickerImages(batch);
             return entries.length > start + limit;
         });
     }
@@ -917,9 +1430,5 @@ async function getEmojis(callback = null) {
     }
 
     input.oninput = displayEmojis;
-    await Promise.all([waitForPickerImages(groupBar), displayEmojis()]);
-
-    if (!input.isConnected) return;
-    emojiBox.style.visibility = "";
-    input.focus();
+    return displayEmojis();
 }

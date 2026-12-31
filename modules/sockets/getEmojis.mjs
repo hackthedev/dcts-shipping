@@ -44,20 +44,16 @@ export default (io) => (socket) => {
         try {
             const serverId = getActiveServerId();
             const emojiDirectory = getServerEmojiDirectory(serverId);
-            const emojiList = fs
-                .readdirSync(emojiDirectory)
-                .sort((a, b) => {
-                    const aStat = fs.statSync(path.join(emojiDirectory, a));
-                    const bStat = fs.statSync(path.join(emojiDirectory, b));
-                    return (
-                        new Date(bStat.birthtime).getTime() -
-                        new Date(aStat.birthtime).getTime()
-                    );
-                });
+            const emojiList = fs.readdirSync(emojiDirectory)
+                .map(file => ({file, created: fs.statSync(path.join(emojiDirectory, file)).birthtimeMs}))
+                .sort((a, b) => b.created - a.created);
 
+            const filenames = new Set(emojiList.map(({file}) => serverId + "/" + file));
+            const config = getEmojiConfig();
             const result = [];
+            let changed = false;
 
-            for (const file of emojiList) {
+            for (const {file} of emojiList) {
                 let emojiHash = file?.split("_")[0];
 
                 // we dont have a emoji hash so we modify the file then
@@ -70,20 +66,23 @@ export default (io) => (socket) => {
                     );
                 }
 
-                let emojiData = getEmojiConfig(emojiHash);
-                const storedFilename = file.includes("_") && file.split("_")[0].length === 64
-                    ? file
-                    : `${emojiHash}_${file}`;
-                let emoji = new Emoji(`${serverId}/${storedFilename}`)
+                const storedFilename = file.startsWith(emojiHash + "_") ? file : emojiHash + "_" + file;
+                const filename = serverId + "/" + storedFilename;
+                const saved = config[emojiHash];
+                const emoji = new Emoji(filename);
+                emoji.setUploader(saved?.uploader ?? member.id).setName();
+                const data = emoji.object;
+                result.push(data);
 
-                emoji.setUploader(member.id)
-                    .setName(file.split("_")[1]?.split(".")[0] || file.split(".")[0])
-
-                setEmojiConfig(emojiHash, emoji.object);
-
-                result.push(emoji.object);
+                // two filenames can have the same hash
+                if (saved && filenames.has(saved.filename) && (saved.filename !== filename || saved.name === data.name)) continue;
+                config[emojiHash] = {...data, ...saved, filename, name: data.name};
+                changed = true;
             }
 
+            if (changed) {
+                fs.writeFileSync(getServerEmojiConfigPath(serverId), JSON.stringify(config, null, 4));
+            }
 
             const defaults = member.includeDefaults === true ? getDefaultEmojis() : undefined;
 

@@ -897,8 +897,10 @@ class ChatManager {
 
     static registerImageErrorListener(){
         document.addEventListener("load", (e) => {
-            if (e.target.tagName !== "IMG") return;
-            e.target.style.visibility = "visible";
+            const image = e.target;
+            if (image.tagName === "IMG" && image.hasAttribute("data-ignore-img-error")) {
+                image.style.removeProperty("visibility");
+            }
         }, true);
 
         document.addEventListener("error", (e) => {
@@ -1067,7 +1069,7 @@ class ChatManager {
         )
     }
 
-    static async uploadFile(files, type = "upload") {
+    static async uploadFile(files, type = "upload", {onProgress, signal} = {}) {
         const file = files[0] ?? files;
         const chunkSize = 1024 * 256;
         const totalChunks = Math.ceil(file.size / chunkSize);
@@ -1097,6 +1099,7 @@ class ChatManager {
                     "x-total-chunks": String(totalChunks),
                     "x-file-id": fileId
                 },
+                signal,
                 body: arrayBuf
             });
 
@@ -1105,12 +1108,13 @@ class ChatManager {
             if (!json.ok)
                 return json;
 
-            const percent = Math.round(((i + 1) / totalChunks) * 100);
+            const percent = Math.round(end / file.size * 100);
 
             if (percent !== lastPercent) {
                 lastPercent = percent;
 
-                if (window?.showSystemMessage) {
+                if (onProgress) onProgress(percent);
+                else if (window?.showSystemMessage) {
                     showSystemMessage({
                         title: `Uploading file... ${percent}%`,
                         text: ``,
@@ -1122,7 +1126,7 @@ class ChatManager {
             }
 
             if (json.ok && json.path) {
-                if (window?.showSystemMessage) {
+                if (!onProgress && window?.showSystemMessage) {
                     showSystemMessage({
                         title: "File uploaded",
                         text: "",

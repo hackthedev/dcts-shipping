@@ -35,7 +35,12 @@ export async function initWebserver(onStarted = null){
     starter.app.use((req, res, next) => {
         const managementRequest = req.path.startsWith("/management/api");
 
-        res.set("Cache-Control", "no-store");
+        const emoji = /^\/img\/default_emojis\/[a-f0-9-]+\.svg$/i.test(req.path) ||
+            /^\/emojis\/\d+\/[a-f0-9]{64}_[^/]+\.(png|jpe?g|gif|webp)$/i.test(req.path);
+        const gif = /^\/upload\/[^/]+\.gif$/i.test(req.path);
+        if (emoji) res.set("Cache-Control", "private, max-age=86400");
+        else if (gif) res.set("Cache-Control", "private, max-age=900, must-revalidate");
+        else res.set("Cache-Control", "no-store");
 
         if (managementRequest) {
             return next();

@@ -57,13 +57,10 @@ class UserManager {
         }
 
         return new Promise((resolve, reject) => {
-            socket.emit("updateMember", {token: UserManager.getToken(), id: UserManager.getID(), ...member,}, async function (response) {
-                if(response?.error) {
-                    resolve({error: response?.error, member: null} )
+            socket.emit("updateMember", {token: UserManager.getToken(), id: UserManager.getID(), ...member,}, function (response) {
+                if(!response || response.error) {
+                    return resolve({error: response?.error || "Missing member data", member: null});
                 }
-
-                console.log("Current user icon: ", await Client().GetUserIcon(), UserManager.getPFP())
-                console.log("New Icon: ", response.icon)
 
                 UserManager.setPFP(response.icon);
                 UserManager.setBanner(response.banner);

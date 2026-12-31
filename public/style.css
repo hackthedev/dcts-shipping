@@ -467,7 +467,7 @@ sortable-chosen.sortable-ghost {
     user-select: none;
 }
 
-.infolist-role span{
+.infolist-role > span{
     font-size: 14px;
 }
 

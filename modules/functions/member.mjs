@@ -44,6 +44,10 @@ export async function cleanMemberData(member) {
         if (tag === "script") await autobanXSS(member.id);
     });
 
+    for (const field of ["icon", "banner", "aboutme", "status", "card"]) {
+        if (typeof member[field] === "string" && !member[field].trim()) member[field] = null;
+    }
+
     member.onboarding = stripHTML(normalizeVar(member.onboarding)) === "true";
     member.password = stripHTML(normalizeVar(member.password)) || null;
     return member;

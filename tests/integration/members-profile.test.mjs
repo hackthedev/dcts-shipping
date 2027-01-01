@@ -168,6 +168,16 @@ describe("updateMember", () => {
         expect(saved).toBe(true);
     });
 
+    test("clears empty profile fields without changing the status", async () => {
+        await emit(socket, "updateMember", auth(USER, {status: "busy", aboutme: "old", banner: "/old"}));
+        const result = await emit(socket, "updateMember", auth(USER, {aboutme: null, banner: "  "}));
+        expect(result).toMatchObject({status: "busy", aboutme: null, banner: null});
+
+        await emit(socket, "updateMember", auth(USER, {status: "", aboutme: "  "}));
+        const [row] = await queryDatabase("SELECT status, aboutme, banner FROM members WHERE id = ?", [USER.id]);
+        expect(row).toEqual({status: null, aboutme: null, banner: null});
+    });
+
     test("strips markup from name and status", async () => {
         await emit(socket, "updateMember", auth(USER, { name: "<b>Bold</b>", status: "<i>away</i>" }), 4000);
 

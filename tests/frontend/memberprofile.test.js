@@ -15,12 +15,94 @@ describe("[Frontend] Member Profile", () => {
     loadScript("../../public/js/libs/chat-tools/ChatTools.js", "ChatTools");
     loadScript("../../public/js/escape.js", "unescapeHtmlEntities");
     loadScript("../../public/js/core/Client.js", "isLauncher");
+    loadScript("../../public/js/core/CookieManager.js", "CookieManager");
     loadScript("../../public/js/core/UserManager.js", "UserManager");
     loadScript("../../public/js/core/ChatManager.js", "ChatManager");
 
     globalThis.limitString = (string, length) => {
         return string.substring(0, length);
     }
+
+    test("connect syncs a single client profile patch, preserves status and clears stale values", async () => {
+        const {socket, dcts, fetch, Crypto} = window;
+        const storage = window.localStorage;
+        const previous = {...storage};
+        const account = {
+            finishedOnboarding: true, id: "123456789012", token: "session",
+            name: "Old", status: "busy", aboutme: "Old bio", homeServer: "home.test", isVerifiedKey: true
+        };
+        const updates = [];
+        let connected;
+        try {
+            window.Crypto = {getPublicKey: async () => "own-key"};
+            window.dcts = {
+                GetHomeServer: async () => "home.test",
+                GetUserConsistentSettings: async () => true,
+                GetNickname: async () => "New",
+                GetUserIcon: async () => "https://home.test/icon",
+                GetUserBanner: async () => "https://home.test/banner",
+                GetSignature: async () => "<b>Hello</b>"
+            };
+            window.socket = {
+                emit(event, data, reply) {
+                    if (event === "userConnected") connected = reply;
+                    if (event === "updateMember") {
+                        updates.push(data);
+                        reply({...account, ...data});
+                    }
+                    if (event === "exportAccount") reply({account});
+                }
+            };
+            await ChatManager.userJoined();
+            await connected(account);
+            expect(updates).toEqual([{
+                id: account.id, token: account.token, name: "New", aboutme: "<b>Hello</b>",
+                icon: "https://home.test/icon", banner: "https://home.test/banner"
+            }]);
+            expect(storage.getItem("status")).toBe("busy");
+            expect(storage.getItem("aboutme")).toBe("<b>Hello</b>");
+            await connected(account);
+            expect(updates).toHaveLength(1);
+
+            window.dcts.GetSignature = async () => "   ";
+            await connected(account);
+            expect(updates[1]).toEqual({id: account.id, token: account.token, aboutme: null});
+            expect(storage.getItem("aboutme")).toBeNull();
+            expect(storage.getItem("status")).toBe("busy");
+
+            window.dcts.GetSignature = async () => null;
+            window.dcts.GetPublicKey = async () => "own-key";
+            window.dcts.GenerateGid = async () => "own-gid";
+            let key = "someone-else";
+            window.fetch = async () => ({
+                ok: true, json: async () => ({
+                    target: {gid: "own-gid", publicKey: key, profile: {signature: "From home"}}
+                })
+            });
+            await connected(account);
+            expect(updates).toHaveLength(2);
+            key = "own-key";
+            await connected(account);
+            expect(updates[2].aboutme).toBe("From home");
+
+            window.fetch = async () => ({
+                ok: true, json: async () => ({
+                    target: {gid: "own-gid", publicKey: key, profile: {name: null, icon: null, banner: null, signature: null}}
+                })
+            });
+            await connected(account);
+            expect(updates).toHaveLength(3);
+
+            window.dcts.GetUserConsistentSettings = async () => false;
+            window.dcts.GetNickname = async () => "Do not copy";
+            await connected(account);
+            expect(updates).toHaveLength(3);
+        } finally {
+            Object.assign(window, {socket, dcts, fetch, Crypto});
+            storage.clear();
+            Object.assign(storage, previous);
+        }
+    });
 
     test("General", async () => {
         // dummy container

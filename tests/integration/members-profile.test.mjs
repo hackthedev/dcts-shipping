@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { serverconfig } from "../../modules/functions/init/config.mjs";
+import { saveMemberToDB } from "../../modules/functions/mysql/helper.mjs";
 import { queryDatabase } from "../../modules/functions/mysql/mysql.mjs";
 import {
     ADMIN, CHANNEL_OPEN, CHANNEL_PRIVATE, DEFAULT_ROLE, MEMBERS, MOD, NO_RESPONSE, OTHER, ROLE_ADMIN, ROLE_MOD, USER,
@@ -166,6 +167,16 @@ describe("updateMember", () => {
             return rows[0]?.name === "Renamed User" && rows[0]?.status === "busy";
         });
         expect(saved).toBe(true);
+    });
+
+    test("keeps the existing name when cleanup turns the supplied name into null", async () => {
+        await saveMemberToDB(USER.id, {id: USER.id, name: USER.name, status: "old"});
+        for (const [index, name] of ["null", "undefined", null].entries()) {
+            const status = "updated " + index;
+            await saveMemberToDB(USER.id, {id: USER.id, name, status});
+            const [row] = await queryDatabase("SELECT name, status FROM members WHERE id = ?", [USER.id]);
+            expect(row).toEqual({name: USER.name, status});
+        }
     });
 
     test("clears empty profile fields without changing the status", async () => {

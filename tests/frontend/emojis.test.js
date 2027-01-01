@@ -25,8 +25,10 @@ describe("[Frontend] Emoji picker", () => {
     loadScript("../../public/js/libs/chat-tools/ChatTools.js", "ChatTools");
     loadScript("../../public/js/core/ChatManager.js", "ChatManager");
     loadScript("../../public/js/libs/icons/Icons.js", "Icon");
+    loadScript("../../public/js/core/Client.js", "Client");
     loadScript("../../public/js/emojis.js", "getEmojis", [
-        "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji", "createGifEntry", "initGifEmbed"
+        "fetchEmojis", "getGifs", "closeEmojiBox", "extractEmojiDetails", "text2Emoji", "getPreferredEmoji", "createGifEntry", "initGifEmbed",
+        "getSavedGifs", "syncSavedGifs"
     ]);
 
     test("loaded icons stay hidden until the whole emoji picker is ready", () => {
@@ -240,6 +242,88 @@ describe("[Frontend] Emoji picker", () => {
             const entry = window.createGifEntry(saved[0], ChatManager.Settings.getOptions("media"));
             expect(entry.querySelector("img").getAttribute("src")).toBe("/proxy?url=" + encodeURIComponent(external));
         } finally {
+            window.localStorage.removeItem("savedGifs.42");
+            window.UserManager = userManager;
+        }
+    });
+
+    test("saved GIFs are synced with the desktop client", async () => {
+        const gifz = "https://gifs.dcts.community/upload/" + "a".repeat(64);
+        const hosted = "https://gifs.example.com/upload/" + "b".repeat(64);
+        const upload = "https://other.example.com/upload/" + "c".repeat(64);
+        const stored = new Map([
+            [gifz, {url: gifz, fileHash: "a".repeat(64), isNSFW: true}],
+            [hosted, {url: hosted, fileHash: "b".repeat(64), host: "gifs.example.com"}],
+            [upload, {url: upload}]
+        ]);
+        const urls = key => [...window.getSavedGifs(key).keys()];
+        const save = (key, url) => window.localStorage.setItem(key, JSON.stringify([...window.getSavedGifs(key).values(), {url}]));
+        window.UserManager = {getID: () => 42};
+
+        try {
+            save("savedGifs.42", "https://example.com/local.gif");
+            await window.syncSavedGifs("savedGifs.42");
+            expect(urls("savedGifs.42")).toEqual(["https://example.com/local.gif"]);
+
+            let onRead;
+            window.dcts = {
+                GetStoredFavGifs: async () => {
+                    const gifs = [...stored.values()];
+                    onRead?.();
+                    return gifs;
+                },
+                StoreFavGif: async (url, gif) => { stored.set(url, {...gif, url}); },
+                DeleteFavGif: async url => { stored.delete(url); }
+            };
+
+            // both sides get what they're missing
+            await window.syncSavedGifs("savedGifs.42");
+            expect(urls("savedGifs.42")).toEqual(["https://example.com/local.gif", gifz, hosted, upload]);
+            expect([...stored.keys()]).toEqual([gifz, hosted, upload, "https://example.com/local.gif"]);
+            expect(window.getSavedGifs("savedGifs.42").get(gifz).isNSFW).toBe(true);
+
+            // a gif that was removed on another server is removed here too
+            stored.delete(upload);
+            save("savedGifs.42", "https://example.com/new.gif");
+            await window.syncSavedGifs("savedGifs.42");
+            expect(urls("savedGifs.42")).toEqual(["https://example.com/local.gif", gifz, hosted, "https://example.com/new.gif"]);
+            expect(stored.has("https://example.com/new.gif")).toBe(true);
+
+            // the star itself updates the client
+            document.body.innerHTML = `<img data-original-url="https://example.com/new.gif">`;
+            window.initGifEmbed(document.querySelector("img"));
+            const star = document.querySelector(".gif-star");
+            expect(star.getAttribute("aria-pressed")).toBe("true");
+            star.click();
+            await window.syncSavedGifs("savedGifs.42");
+            expect(stored.has("https://example.com/new.gif")).toBe(false);
+            star.click();
+            star.click();
+            star.click();
+            await window.syncSavedGifs("savedGifs.42");
+            expect(stored.has("https://example.com/new.gif")).toBe(true);
+            expect(urls("savedGifs.42")).toContain("https://example.com/new.gif");
+
+            // removing a gif while a sync is running
+            onRead = () => {
+                onRead = null;
+                star.click();
+            };
+            await window.syncSavedGifs("savedGifs.42");
+            expect(urls("savedGifs.42")).not.toContain("https://example.com/new.gif");
+            await window.syncSavedGifs("savedGifs.42");
+            expect(stored.has("https://example.com/new.gif")).toBe(false);
+            expect(urls("savedGifs.42")).not.toContain("https://example.com/new.gif");
+
+            // a failing client doesn't lose anything
+            const error = spyOn(window.console, "error").mockImplementation(() => {});
+            window.dcts.GetStoredFavGifs = async () => { throw new Error("offline"); };
+            await window.syncSavedGifs("savedGifs.42");
+            error.mockRestore();
+            expect(urls("savedGifs.42")).toHaveLength(3);
+        } finally {
+            delete window.dcts;
+            document.body.replaceChildren();
             window.localStorage.removeItem("savedGifs.42");
             window.UserManager = userManager;
         }

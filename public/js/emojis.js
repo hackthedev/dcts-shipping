@@ -557,7 +557,10 @@ function getGifFromUrl(url, isGif = false) {
             target.pathname = "/upload/" + match[1];
             return {url: target.href, name: match[1]};
         }
-        if (/\.gif$/i.test(target.pathname)) return {url: target.href, name: target.pathname.split("/").pop()};
+        // uploads from other servers don't have a file extension
+        if (/\.gif$/i.test(target.pathname) || (match && isGif)) {
+            return {url: target.href, name: target.pathname.split("/").pop()};
+        }
     } catch {}
     return null;
 }
@@ -585,6 +588,43 @@ function getSavedGifs(key) {
     } catch {
         return new Map();
     }
+}
+
+let gifSync = Promise.resolve();
+const removedGifs = new Set();
+
+// keeps the saved gifs of this server and the desktop client the same
+function syncSavedGifs(storageKey) {
+    const client = Client();
+    if (typeof client?.GetStoredFavGifs !== "function") return Promise.resolve();
+
+    gifSync = gifSync.then(async () => {
+        for (const url of removedGifs) {
+            removedGifs.delete(url);
+            await client.DeleteFavGif(url);
+        }
+
+        const stored = new Map((await client.GetStoredFavGifs()).map(gif => [gif.url, gif]));
+        const added = [...getSavedGifs(storageKey)].filter(([url, gif]) => !gif.synced && !stored.has(url));
+        await Promise.all(added.map(([url, gif]) => client.StoreFavGif(url, gif)));
+        for (const [url, gif] of added) stored.set(url, gif);
+
+        // read them again because a star could have been clicked while waiting
+        const saved = getSavedGifs(storageKey);
+        for (const [url, gif] of saved) {
+            if (stored.has(url)) gif.synced = true;
+            else if (gif.synced) saved.delete(url); // was removed on another server
+        }
+        for (const [url, gif] of stored) {
+            if (saved.has(url) || removedGifs.has(url)) continue;
+            const {url: source, ...info} = gif;
+            const isHosted = info.fileHash && getGifUrl(info) === url;
+            saved.set(url, {...(isHosted ? info : gif), synced: true});
+        }
+        localStorage.setItem(storageKey, JSON.stringify([...saved.values()]));
+    }).catch(error => console.error("Couldn't sync saved GIFs", error));
+
+    return gifSync;
 }
 
 function getGifType(gif) {
@@ -678,6 +718,9 @@ function addGifActions(entry, gif, saved, query, onChange, openUpload) {
         for (const button of document.querySelectorAll(".gif-star")) {
             if (button.dataset.gifUrl === url) updateStar(button, gifs.has(url));
         }
+        if (gifs.has(url)) removedGifs.delete(url);
+        else removedGifs.add(url);
+        syncSavedGifs(storageKey);
         onChange?.();
     };
     const upload = document.createElement("button");
@@ -1218,7 +1261,7 @@ function getGifs(gif = null) {
         input.value = "";
         input.placeholder = savedOnly ? "Search saved GIFs" : "Search GIFs";
         input.setAttribute("aria-label", savedOnly ? "Search saved GIFs" : "Search GIFs");
-        return search();
+        return syncSavedGifs(storageKey).then(search);
     };
 
     input.oninput = () => {
@@ -1228,7 +1271,7 @@ function getGifs(gif = null) {
     };
 
     if (!gif) input.focus();
-    return search();
+    return syncSavedGifs(storageKey).then(search);
 }
 
 async function showEmojiVariants(entry, emoji, select) {

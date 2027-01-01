@@ -122,12 +122,14 @@ test("a messenger lookup by gid creates the missing profile for a verified membe
     expect(result.error).toBeTruthy();
     expect(await inbox.getGidTable(sender.gid)).toBeNull();
 
+    member.status = "Available";
     member.isVerifiedKey = true;
     result = await emit(socket, "/messenger/send", lookup);
 
     expect(result.error).toBeNull();
     expect(result.target.publicKey).toBe(sender.publicKey);
     expect(result.target.profile.name).toBe(ADMIN.name);
+    expect(result.target.profile.signature).toBeNull();
 
     let rows = await queryDatabase("SELECT id FROM inbox WHERE targetId = ?", [sender.gid]);
     expect(rows).toHaveLength(0);
@@ -160,6 +162,24 @@ test("only the owner can set the home server", async () => {
         expect(rows[0].name).toBe(member.name);
         expect(rows[0].home_server).toBe(serverconfig.servermembers[member.id].homeServer);
     }
+});
+
+test("messenger profile updates distinguish omitted fields from cleared fields", async () => {
+    const save = profile => emit(socket, "/messenger/hello", {
+        publicKey: target.publicKey, sessionId, home_server: getSetting("url"), profile
+    });
+    await save({name: "Messenger", signature: "Hello", banner: "/banner"});
+    await save({icon: "/avatar"});
+    expect((await inbox.getProfile(target.gid)).signature).toBe("Hello");
+
+    await save({signature: "   ", banner: null});
+    expect(await inbox.getProfile(target.gid)).toMatchObject({
+        name: "Messenger", icon: "/avatar", banner: null, signature: null
+    });
+
+    await save({signature: "Again"});
+    await save({signature: null});
+    expect((await inbox.getProfile(target.gid)).signature).toBeNull();
 });
 
 test("a signed dm arrives live and offline once, even if submitted twice", async () => {

@@ -82,7 +82,7 @@ const Inbox = new class {
                 name: member.name?.slice(0, 255),
                 icon: member.icon?.slice(0, 500),
                 banner: member.banner?.slice(0, 500),
-                signature: member.status?.slice(0, 4000)
+                signature: null
             });
         }
 

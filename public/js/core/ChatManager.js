@@ -633,12 +633,8 @@ class ChatManager {
 
                 // sync data if available
                 if (response?.token) CookieManager.setCookie("token", response.token);
-                if (response?.icon) CookieManager.setCookie("pfp", response.icon);
-                if (response?.banner) CookieManager.setCookie("banner", response.banner);
-                if (response?.aboutme) CookieManager.setCookie("aboutme", response.aboutme);
-                if (response?.status) CookieManager.setCookie("status", response.status);
+                if (response?.finishedOnboarding && !response.error) UserManager.applyProfile(response);
                 if (response?.loginName) CookieManager.setCookie("loginName", response.loginName);
-                if (response?.name) CookieManager.setCookie("username", response.name);
                 if (response?.id) CookieManager.setCookie("id", response.id);
 
                 // account manager soon?
@@ -654,37 +650,8 @@ class ChatManager {
                         );
                     }
 
-                    // check for client nickname
-                    if (typeof await Client().GetNickname === "function" && await Client().GetUserConsistentSettings() === true) {
-                        let clientName = await Client().GetNickname();
-                        if (clientName && clientName !== UserManager.getUsername()) await UserManager.updateMember({name: clientName});
-                    }
-
-                    // check for client icon
-                    if (typeof await Client().GetUserIcon === "function" && await Client().GetUserConsistentSettings() === true) {
-                        let clientIcon = await Client().GetUserIcon()
-
-                        if (clientIcon && clientIcon !== UserManager.getPFP()) await UserManager.updateMember({icon: clientIcon});
-                    }
-
-                    // check for client banner
-                    if (typeof await Client().GetUserBanner === "function" && await Client().GetUserConsistentSettings() === true) {
-                        let clientBanner = await Client().GetUserBanner()
-
-                        if (clientBanner && clientBanner !== UserManager.getBanner()) await UserManager.updateMember({banner: clientBanner});
-                    }
-
-                    if (response?.finishedOnboarding && typeof Client().GetHomeServer === "function") {
-                        try {
-                            let homeServer = await Client().GetHomeServer();
-
-                            if (homeServer && homeServer !== response.homeServer) {
-                                await UserManager.updateMember({homeServer});
-                            }
-                        }
-                        catch (error) {
-                            console.error("Couldnt sync home server", error);
-                        }
+                    if (response?.finishedOnboarding && !response.error) {
+                        await UserManager.syncClientProfile(response);
                     }
 
                     UserManager.saveAccount()

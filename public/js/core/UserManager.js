@@ -10,51 +10,83 @@ class UserManager {
 
     }
 
+    static async getInboxProfile(host) {
+        if (!host) return null;
+
+        const publicKey = await Client()?.GetPublicKey?.();
+        if (!publicKey) return null;
+        const gid = await Client()?.GenerateGid?.(publicKey);
+        if (!gid) return null;
+
+        const url = ChatManager.getFixedUrl(host, "/messenger/profile/" + encodeURIComponent(gid));
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(2500),
+            credentials: "omit",
+            redirect: "error"
+        });
+        if (!response.ok) return null;
+
+        const {target} = await response.json();
+        if (target?.gid !== gid || target.publicKey !== publicKey) return null;
+        // inbox returns null for every field if theres no profile yet
+        const profile = target.profile;
+        return profile && Object.values(profile).some(value => typeof value === "string" && value.trim())
+            ? profile : null;
+    }
+
+    static async syncClientProfile(account) {
+        const changes = {};
+        let host;
+        try {
+            host = ChatManager.extractHost(await Client().GetHomeServer?.());
+            if (host && (host !== account.homeServer || !account.isVerifiedKey)) {
+                changes.homeServer = await Crypto.signJson({host, timestamp: Date.now()});
+            }
+        } catch (error) {
+            console.error("Could not sync home server", error);
+        }
+
+        try {
+            const enabled = await Client().GetUserConsistentSettings?.();
+            if (enabled === true || enabled === "true") {
+                const profile = {
+                    name: await Client().GetNickname?.(),
+                    icon: await Client().GetUserIcon?.(),
+                    banner: await Client().GetUserBanner?.(),
+                    signature: await Client().GetSignature?.()
+                };
+
+                // we might only have the key after a reinstall
+                let inbox;
+                if (Object.values(profile).some(value => value == null)) {
+                    inbox = await UserManager.getInboxProfile(host).catch(() => null);
+                }
+
+                for (const [key, local] of Object.entries(profile)) {
+                    const value = local ?? inbox?.[key];
+                    if (value !== null && typeof value !== "string") continue;
+                    const field = key === "signature" ? "aboutme" : key;
+                    let text = value?.trim() ? value : null;
+                    // keep the display name if theres no nickname set
+                    if (field === "name" && !text) continue;
+                    if (text && (field === "icon" || field === "banner") && host) {
+                        text = ChatManager.getFixedUrl(host, text);
+                    }
+                    if (text !== (account[field] ?? null)) changes[field] = text;
+                }
+            }
+        } catch (error) {
+            console.error("Could not read client profile", error);
+        }
+
+        if (!Object.keys(changes).length) return;
+        const result = await UserManager.updateMember(changes);
+        if (result.error) console.error("Could not sync client profile", result.error);
+        else Object.assign(account, result.member);
+    }
+
     static async updateMember(member){
         if(typeof member !== "object") throw new Error("passed object is not a member object");
-
-        try{
-            if (isLauncher() && typeof Client().GetHomeServer === "function") {
-                let host = member.homeServer ?? await Client().GetHomeServer();
-
-                if (host) {
-                    member.homeServer = await Crypto.signJson({
-                        host,
-                        timestamp: new Date().getTime()
-                    });
-                }
-            }
-
-            if(await isLauncher() && await Client().GetUserConsistentSettings() === true){
-                if(typeof await Client().SetUserBanner === "function" && typeof await Client().GetUserBanner === "function"){
-                    let clientBanner = await Client().GetUserBanner();
-                    if(clientBanner && clientBanner?.trim()?.length === 0) {
-                        member.banner = clientBanner;
-                        await Client().SetUserBanner(clientBanner);
-                    }
-                }
-
-                if(typeof await Client().SetUserIcon === "function" && typeof await Client().GetUserIcon === "function"){
-                    let clientIcon = await Client().GetUserIcon();
-                    if(clientIcon || clientIcon?.trim()?.length === 0) {
-                        member.icon = clientIcon;
-                        await Client().SetUserIcon(clientIcon);
-                    }
-                }
-
-                if(typeof await Client().GetNickname === "function" && typeof await Client().SetNickname === "function"){
-                    let clientName = await Client().GetNickname();
-                    if(clientName || clientName?.trim()?.length === 0) {
-                        member.name = clientName;
-                        await Client().SetNickname(clientName);
-                    }
-                }
-            }
-        }
-        catch(syncError){
-            console.error("Cant Sync with Client")
-            console.error(syncError)
-        }
 
         return new Promise((resolve, reject) => {
             socket.emit("updateMember", {token: UserManager.getToken(), id: UserManager.getID(), ...member,}, function (response) {
@@ -62,12 +94,7 @@ class UserManager {
                     return resolve({error: response?.error || "Missing member data", member: null});
                 }
 
-                UserManager.setPFP(response.icon);
-                UserManager.setBanner(response.banner);
-                UserManager.setAboutme(response.aboutme);
-                UserManager.setUsername(response.name);
-                UserManager.setStatus(response.status);
-                UserManager.setCard(response.card);
+                UserManager.applyProfile(response);
 
                 resolve( {error: null, member: response} );
             });
@@ -617,33 +644,42 @@ class UserManager {
         UserManager.updateUsernameOnUI(username);
     }
 
+    static applyProfile(member) {
+        if (member.name) UserManager.setUsername(member.name);
+        if (member.icon !== undefined) UserManager.setPFP(member.icon);
+        if (member.banner !== undefined) UserManager.setBanner(member.banner);
+        if (member.card !== undefined) UserManager.setCard(member.card);
+        if (member.aboutme !== undefined) UserManager.setAboutme(member.aboutme);
+        if (member.status !== undefined) UserManager.setStatus(member.status);
+    }
+
+    static setProfileField(key, value) {
+        if (value?.trim()) CookieManager.setCookie(key, value, 360);
+        else localStorage.removeItem(key);
+    }
+
     static setBanner(banner) {
-        banner = stripHTML(banner)
-        CookieManager.setCookie("banner", banner, 360);
-        localStorage.setItem("banner", banner);
+        UserManager.setProfileField("banner", stripHTML(banner));
     }
 
     static setStatus(status) {
         status = sanitizeHtmlForRender(status, false);
-        CookieManager.setCookie("status", status, 360);
-        UserManager.updateUsernameOnUI(status);
+        UserManager.setProfileField("status", status);
+        UserManager.updateStatusOnUI(status || "");
     }
 
     static setPFP(pfp) {
-        pfp = stripHTML(pfp)
-        localStorage.setItem("pfp", pfp);
-        UserManager.updateUsernameOnUI(pfp);
+        pfp = stripHTML(pfp);
+        UserManager.setProfileField("pfp", pfp);
+        UserManager.updatePFPOnUI(pfp || "/img/default_pfp.png");
     }
 
     static setCard(card) {
-        card = stripHTML(card)
-        localStorage.setItem("card", card);
+        UserManager.setProfileField("card", stripHTML(card));
     }
 
     static setAboutme(aboutme) {
-        aboutme = sanitizeHtmlForRender(aboutme, false);
-        CookieManager.setCookie("aboutme", aboutme, 360);
-        UserManager.updateUsernameOnUI(aboutme);
+        UserManager.setProfileField("aboutme", sanitizeHtmlForRender(aboutme, false));
     }
 
     static setLoginName(loginName) {

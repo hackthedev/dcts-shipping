@@ -35,14 +35,9 @@ export async function exportDatabaseFromPool(pool, outFile) {
 export async function saveMemberToDB(id, data) {
     if (!data || typeof data !== "object" || !id) return console.log("[saveMemberToDB] invalid data", data);
 
-    const cleaned = Object.fromEntries(
-        Object.entries(data).map(([key, value]) => [key, value === undefined ? null : value])
-    );
-
-    await cleanMemberData(data)
-
-    const cols = Object.keys(cleaned);
-    const vals = Object.values(cleaned);
+    const cols = Object.keys(data);
+    await cleanMemberData(data);
+    const vals = cols.map(key => data[key] ?? null);
     const placeholders = cols.map(() => "?").join(",");
 
     const sql = `
